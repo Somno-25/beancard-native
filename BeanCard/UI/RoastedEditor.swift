@@ -93,7 +93,7 @@ struct RoastedEditor: View {
                         DimSlider(label: "甜感", value: $draft.dims.sweetness)
                         DimSlider(label: "醇厚度", value: $draft.dims.body)
                         DimSlider(label: "余韵", value: $draft.dims.aftertaste)
-                        DimSlider(label: "干净度", value: $draft.dims.cleanliness)
+                        DimSlider(label: "干净度", value: $draft.dims.clean)
                     }
                     .padding(.top, 2)
 
