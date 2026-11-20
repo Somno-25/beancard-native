@@ -50,11 +50,23 @@ xcodegen generate          # 生成 BeanCard.xcodeproj
 open BeanCard.xcodeproj
 ```
 
-或者直接 push，GitHub Actions（`.github/workflows/build-native.yml`）会编译并跑单测。
-本机没有 Xcode，所以**编译只能靠 CI 验证**。
+或者直接 push，GitHub Actions（`.github/workflows/build-native.yml`）会编译、跑单测，
+并打出未签名 IPA 挂到 Release 上。本机没有 Xcode，所以**编译只能靠 CI 验证**。
+
+## 装到手机上（自签）
+
+1. 打开 <https://github.com/Yan-nian/beancard-native/releases/latest>，下载 `BeanCard-v*-unsigned.ipa`。
+2. Windows 装 [Sideloadly](https://sideloadly.io/)，iPhone 用数据线连上（首次要先在手机上「信任此电脑」）。
+3. 把 ipa 拖进 Sideloadly，Apple ID 填自己的（免费账号即可），点 Start。
+4. 手机上：设置 → 通用 → VPN 与设备管理 → 信任你的开发者证书。
+5. 免费账号签名 **7 天过期**，过期后重复第 3 步；用付费开发者账号则是 1 年。
+
+> 也能用 AltStore / TrollStore（后者需要特定系统版本）。数据都在 App 沙盒里，
+> **重签覆盖安装不会丢数据，删掉 App 会丢**——所以设置页的「导出 JSON」要偶尔点一次。
 
 ## 已知限制
 
 - 最低 iOS 17.0（用了 `@Observable` 与 `PhotosPicker`）。
 - 卡片导出走 WebView 截图，2x 输出 1200×1600；3x 打印精度还没做。
 - OCR 只做整张标签，没有透视矫正；标签弯曲或反光时识别率会掉。
+- 五维全为 0 时卡面不画结构块（不编数据），这时卡上会留一块空白。
