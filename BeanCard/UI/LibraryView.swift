@@ -317,6 +317,8 @@ struct LibraryView: View {
                 barButton("新建生豆", "plus") { route = .newGreen }
                 barDivider
                 barButton("拍照录入", "camera") { route = .scan }
+                barDivider
+                barButton("烘这支豆", "flame") { route = .newRoast(selectedGreenID) }
             case .roast:
                 barButton("记一笔烘焙", "flame") { route = .newRoast(nil) }
             }
@@ -400,7 +402,9 @@ struct LibraryView: View {
         case .newGreen:
             GreenEditor(greenID: nil)
         case .newRoast(let greenID):
-            RoastEditor(batchID: nil, presetGreenID: greenID)
+            RoastEditor(batchID: nil, presetGreenID: greenID) { newID in
+                route = .roasted(newID)
+            }
         case .scan:
             ScanSheet()
         case .settings:

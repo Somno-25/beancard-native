@@ -153,6 +153,38 @@ enum LabelParser {
             }
         }
 
+        // 3.5) 带键的行优先覆盖：标签既然印了「产区: xxx」，就别让关键词扫描猜
+        if let v = labeled(lines, keys: ["产区", "大区", "地区", "Region", "REGION", "Area"]),
+           v.count <= 24 {
+            out.region = v
+            if !out.hits.contains("产区") { out.hits.append("产区") }
+        }
+        if let v = labeled(lines, keys: ["庄园", "合作社", "处理站", "处理厂", "Farm", "FARM",
+                                         "Station", "Coop", "Cooperative", "Washing Station"]),
+           v.count <= 30 {
+            out.farm = v
+            if !out.hits.contains("庄园") { out.hits.append("庄园") }
+        }
+        if let v = labeled(lines, keys: ["品种", "Variety", "VARIETY", "Cultivar", "CULTIVAR"]), v.count <= 30 {
+            out.variety = v
+            if !out.hits.contains("品种") { out.hits.append("品种") }
+        }
+        if let v = labeled(lines, keys: ["处理法", "处理方式", "处理", "Process", "PROCESS", "Processing"]),
+           v.count <= 16, let p = processName(from: v) {
+            out.process = p
+            if !out.hits.contains("处理法") { out.hits.append("处理法") }
+        }
+        if let v = labeled(lines, keys: ["生豆商", "进口商", "出口商", "Importer", "IMPORTER",
+                                         "Exporter", "EXPORTER", "Supplier", "Packer"]), v.count <= 34 {
+            out.importer = v
+            if !out.hits.contains("生豆商") { out.hits.append("生豆商") }
+        }
+        if let v = labeled(lines, keys: ["批次", "批号", "Lot", "LOT", "Batch", "BATCH", "Lot No"]),
+           v.count <= 20 {
+            out.batch = v
+            if !out.hits.contains("批次") { out.hits.append("批次") }
+        }
+
         // 4) 海拔
         if let alt = firstMatch(in: joined,
                                 pattern: #"(\d[\d,\.]{1,4})\s*(?:m|米|masl|meters?|M)\b"#) {
@@ -272,8 +304,58 @@ enum LabelParser {
     }
 
     static func afterColon(_ line: String) -> String {
-        guard let i = line.firstIndex(of: ":") else { return "" }
-        return line[line.index(after: i)...].trimmingCharacters(in: .whitespaces)
+        for sep in [":", "："] {
+            if let i = line.firstIndex(of: Character(sep)) {
+                return line[line.index(after: i)...].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return ""
+    }
+
+    /// 从「键: 值 / 键 - 值 / 键 值」里把值挖出来。
+    ///
+    /// 生豆标签的写法太杂：`产区: 耶加雪菲`、`Region - Yirgacheffe`、
+    /// `ALTITUDE 1950m`、`海拔` 单独一行下一行才写数字。这个函数只负责
+    /// 「把键字去掉，剩下的当值」，具体取哪一行由调用方决定。
+    static func valueAfter(label: String, in line: String) -> String {
+        guard let r = line.range(of: label, options: [.caseInsensitive]) else { return "" }
+        var rest = line[r.upperBound...].trimmingCharacters(in: .whitespaces)
+        let separators: Set<Character> = [":", "：", "-", "–", "|", "=", "/"]
+        while let f = rest.first, separators.contains(f) {
+            rest = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        return rest
+    }
+
+    /// 在若干行里按 key 找「键值对」，返回第一个非空值。
+    static func labeled(_ lines: [String], keys: [String]) -> String {
+        for line in lines {
+            for key in keys {
+                guard line.range(of: key, options: [.caseInsensitive]) != nil else { continue }
+                // 键必须出现在行首或紧跟在分隔符后，避免「Yirgacheffe Region」这种误判
+                let value = valueAfter(label: key, in: line)
+                if !value.isEmpty, value.count <= 40 { return value }
+            }
+        }
+        // 键单独占一行时，值在下一行
+        for (i, line) in lines.enumerated() {
+            guard i + 1 < lines.count else { continue }
+            let t = line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ": ："))
+            for key in keys where t == key.lowercased() {
+                let next = lines[i + 1].trimmingCharacters(in: .whitespaces)
+                if !next.isEmpty, next.count <= 40 { return next }
+            }
+        }
+        return ""
+    }
+
+    /// 把「水洗 / Washed / WASHED PROCESS」归一成词表里的标准名。
+    static func processName(from text: String) -> String? {
+        let t = text.lowercased()
+        for (name, words) in processes where words.contains(where: { t.contains($0) }) {
+            return name
+        }
+        return nil
     }
 
     static func containsCJK(_ s: String) -> Bool {

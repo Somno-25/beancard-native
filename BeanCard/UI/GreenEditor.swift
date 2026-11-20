@@ -169,6 +169,7 @@ struct GreenEditor: View {
     }
 
     private func save(keepOpen: Bool = false) {
+        CrashLog.mark("save:green")
         guard !draft.name.isEmpty else { return }
         draft.updatedAt = Date()
         if let greenID {

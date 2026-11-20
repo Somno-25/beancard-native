@@ -106,6 +106,9 @@ function shade(hex, dl, ds){
 /* ---------------------------------------------------------------- templates */
 
 /* 风味 token 按词折行（不在词中间断开），并均衡各行长度 */
+/* ---------------------------------------------------------------- templates */
+
+/* 风味 token 按词折行（不在词中间断开），并均衡各行长度 */
 function flow(tokens, maxW, fs, sep){
   const gap = textW(sep, fs, 0);
   const wOf = arr => arr.reduce((a, t) => a + textW(t, fs, 0), 0) + Math.max(0, arr.length-1)*gap;
@@ -140,7 +143,14 @@ function paper(d, W, H, s, pad){
   let o = `<rect width="${W}" height="${H}" fill="#FBF8F1"/>`;
 
   /* 没打分时五维整块不画，中段会空掉一大片，把风味/故事整体下移补掉 */
-  const dimsOn = !!(d.dims && DIMS.some(([k])=> Number(d.dims[k]) > 0));
+  // 网页端传 {acidity:8.6,...}，原生端传 [8.6,8.2,...]，两边都得认
+  const dimAt = (k, i) => {
+    const v = d.dims;
+    if (!v) return undefined;
+    if (Array.isArray(v)) return v[i];
+    return v[k];
+  };
+  const dimsOn = !!(d.dims && DIMS.some(([k], i) => Number(dimAt(k, i)) > 0));
   const vshift = dimsOn ? 0 : 84*s;
 
   /* 顶部：拉丁字距与汉字分开画——给汉字加字距是最常见的排版错误 */
@@ -200,7 +210,7 @@ function paper(d, W, H, s, pad){
   const x0 = pad + 60*s, x1 = W - pad - 26*s, wAll = Math.max(80*s, x1 - x0);
   DIMS.forEach(([key, label], i)=>{
     const ly = sy + 30*s + i*34*s;
-    const raw = d.dims ? d.dims[key] : undefined;
+    const raw = dimAt(key, i);
     const v = Math.max(0, Math.min(10, Number.isFinite(+raw) ? +raw : (DIMS.find(m => m[0] === key) || [0,0,0])[2]));
     o += T(pad, ly, 8.8*s, mid, SANS, label);
     o += `<rect x="${x0}" y="${ly - 1.2*s}" width="${wAll}" height="${1.2*s}" fill="${hair}"/>`;

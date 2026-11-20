@@ -49,7 +49,7 @@ final class CardRenderer {
         guard attempt < 40 else { isReady = false; return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
-            self.web.evaluateJavaScript("window.ready === true") { value, _ in
+            self.web.evaluateJavaScript("!!(window.__bean && window.__bean.buildSVG)") { value, _ in
                 if (value as? Bool) == true {
                     self.isReady = true
                 } else {
@@ -102,7 +102,7 @@ final class CardRenderer {
 
         var errorDescription: String? {
             switch self {
-            case .notReady: return "卡片渲染器没加载起来"
+            case .notReady: return "卡片渲染器没加载起来（card.js 缺失或加载失败）"
             case .empty: return "渲染出来的卡片是空的"
             case .snapshotFailed: return "截图失败"
             }

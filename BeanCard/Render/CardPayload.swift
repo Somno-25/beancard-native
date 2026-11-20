@@ -70,9 +70,12 @@ struct CardRequest: Hashable {
     }
 
     /// 生成一段能直接在页面上跑的 JS，返回值是 SVG 字符串。
+    ///
+    /// 必须调 `renderCard` 而不是 `buildSVG`：后者只 return 一个字符串，
+    /// 不会写进 DOM —— WebView 上就是一片空白（曾经就是这么白屏的）。
     func svgJavaScript() -> String {
         let payload = CardPayload(spec: spec).jsonLiteral()
-        return "window.__bean.buildSVG('\(template.key)', '\(size.rawValue)', \(payload))"
+        return "window.renderCard('\(template.key)', '\(size.rawValue)', \(payload))"
     }
 
     /// 导出 PNG 时的目标像素尺寸（2x）。

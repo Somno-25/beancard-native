@@ -252,6 +252,7 @@ struct RoastedEditor: View {
     }
 
     private func save(keepOpen: Bool = false) {
+        CrashLog.mark("save:roasted \(beanID == nil ? "new" : "edit")")
         guard !draft.name.isEmpty else { return }
         draft.updatedAt = Date()
         if let beanID {

@@ -18,6 +18,9 @@ struct ScanSheet: View {
     @State private var errorText: String?
     @State private var showCamera = false
     @State private var useFields: Set<String> = []
+    /// 识别结果先落到这份可编辑草稿里：识别错的地方当场改，缺的当场补。
+    /// 只在勾选表里打勾、不能改字，等于把 OCR 的错误原样带进豆库。
+    @State private var draft: [String: String] = [:]
 
     private static let fields: [(key: String, label: String, value: (ParsedLabel) -> String)] = [
         ("name", "豆名", { $0.name }),
@@ -69,7 +72,7 @@ struct ScanSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if image != nil {
                         Button("重拍") {
-                            image = nil; parsed = nil; rawText = ""; useFields = []
+                            image = nil; parsed = nil; rawText = ""; useFields = []; draft = [:]
                         }
                         .foregroundStyle(Theme.fg2)
                     }
@@ -170,51 +173,21 @@ struct ScanSheet: View {
 
     private func resultSection(_ p: ParsedLabel) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(text: "识别结果", trailing: "命中 \(p.hitCount) 项")
+            SectionTitle(text: "识别结果", trailing: "命中 \(p.hitCount) 项 · 可直接改")
 
             VStack(spacing: 0) {
                 ForEach(Self.fields, id: \.key) { field in
-                    let value = field.value(p)
-                    if !value.isEmpty {
-                        HStack(spacing: 8) {
-                            Button {
-                                if useFields.contains(field.key) { useFields.remove(field.key) }
-                                else { useFields.insert(field.key) }
-                            } label: {
-                                Image(systemName: useFields.contains(field.key) ? "checkmark.square.fill" : "square")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(useFields.contains(field.key) ? Theme.fg : Theme.fg3)
-                            }
-                            .buttonStyle(.plain)
-
-                            Text(field.label)
-                                .font(Theme.text(11))
-                                .foregroundStyle(Theme.fg3)
-                                .frame(width: 74, alignment: .leading)
-
-                            Text(value)
-                                .font(Theme.text(12))
-                                .foregroundStyle(Theme.fg)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 7)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(Theme.line).frame(height: 0.5)
-                        }
-                    }
+                    fieldRow(field)
                 }
             }
 
-            if p.flavors.isEmpty && useFields.isEmpty {
-                Text("什么都没识别到。换一张更清楚的照片，或者手动新建。")
-                    .font(Theme.text(11))
-                    .foregroundStyle(Theme.fg3)
-                    .padding(.top, 12)
-            }
+            Text("认错的字直接点进去改；没认出来的字段也在这里补，比事后回豆库改快。")
+                .font(Theme.text(10.5))
+                .foregroundStyle(Theme.fg3)
+                .padding(.top, 10)
 
             Button {
-                createGreen(from: p)
+                createGreen()
             } label: {
                 Text("新建生豆并填入")
                     .font(Theme.text(13, weight: .medium))
@@ -225,6 +198,47 @@ struct ScanSheet: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 16)
+        }
+    }
+
+    private func fieldRow(_ field: (key: String, label: String, value: (ParsedLabel) -> String)) -> some View {
+        let text = draft[field.key] ?? ""
+        let on = useFields.contains(field.key)
+
+        return HStack(spacing: 8) {
+            Button {
+                if on { useFields.remove(field.key) } else { useFields.insert(field.key) }
+            } label: {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 13))
+                    .foregroundStyle(on ? Theme.fg : Theme.fg3)
+            }
+            .buttonStyle(.plain)
+
+            Text(field.label)
+                .font(Theme.text(11))
+                .foregroundStyle(text.isEmpty ? Theme.fg3.opacity(0.7) : Theme.fg3)
+                .frame(width: 74, alignment: .leading)
+
+            TextField("", text: Binding(
+                get: { draft[field.key] ?? "" },
+                set: { newValue in
+                    draft[field.key] = newValue
+                    // 动手改了，就当作要用这个字段
+                    if !newValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                        useFields.insert(field.key)
+                    }
+                }
+            ), prompt: Text("未识别").foregroundStyle(Theme.fg3.opacity(0.55)))
+                .font(field.key == "altitude" ? Theme.mono : Theme.text(12))
+                .foregroundStyle(Theme.fg)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(field.key == "nameEn" ? .characters : .never)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.line).frame(height: 0.5)
         }
     }
 
@@ -276,8 +290,11 @@ struct ScanSheet: View {
             }
             let p = LabelParser.parse(text)
             parsed = p
-            // 默认全选识别到的字段，用户取消勾选即可
-            useFields = Set(Self.fields.map(\.key).filter { !fieldValue($0, p).isEmpty })
+            // 灌进草稿：识别到的有值，没识别到的是空串（界面上显示「未识别」但可手填）
+            var d: [String: String] = [:]
+            for f in Self.fields { d[f.key] = fieldValue(f.key, p) }
+            draft = d
+            useFields = Set(Self.fields.map(\.key).filter { !(d[$0] ?? "").isEmpty })
         } catch {
             errorText = error.localizedDescription
         }
@@ -287,9 +304,29 @@ struct ScanSheet: View {
         Self.fields.first { $0.key == key }?.value(p) ?? ""
     }
 
-    private func createGreen(from p: ParsedLabel) {
+    private func createGreen() {
+        var chosen = ParsedLabel()
+        let v: (String) -> String = { key in
+            guard useFields.contains(key) else { return "" }
+            return (draft[key] ?? "").trimmingCharacters(in: .whitespaces)
+        }
+        chosen.name = v("name")
+        chosen.nameEn = v("nameEn")
+        chosen.country = v("country")
+        chosen.region = v("region")
+        chosen.farm = v("farm")
+        chosen.altitude = v("altitude")
+        chosen.variety = v("variety")
+        chosen.process = v("process")
+        chosen.importer = v("importer")
+        chosen.batch = v("batch")
+        chosen.cropYear = v("cropYear")
+        chosen.moisture = v("moisture")
+        chosen.density = v("density")
+        chosen.flavors = parsed?.flavors ?? []
+        chosen.price = parsed?.price
+
         var bean = GreenBean()
-        let chosen = useFields.isEmpty ? p : p.filtered(to: useFields)
         LabelScanner.apply(chosen, to: &bean)
         bean.source = .ocr
         _ = store.addGreen(bean)

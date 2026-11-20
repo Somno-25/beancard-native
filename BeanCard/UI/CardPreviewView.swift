@@ -168,6 +168,7 @@ struct CardPreviewView: View {
     }
 
     private func exportPNG() async {
+        CrashLog.mark("export:png")
         busy = true
         defer { busy = false }
         do {

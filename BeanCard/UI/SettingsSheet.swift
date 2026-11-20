@@ -12,6 +12,7 @@ struct SettingsSheet: View {
     @State private var exportURL: URL?
     @State private var errorText: String?
     @State private var importPicker = false
+    @State private var showCrash = false
 
     var body: some View {
         NavigationStack {
@@ -27,6 +28,15 @@ struct SettingsSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         row("使用系统 OCR", "text.viewfinder", detail: "离线 · 免费", action: nil)
                         Text("识别走 iOS 自带的 Vision，图片不出本机。识别不出的字段留空，不猜。")
+                            .font(Theme.text(11))
+                            .foregroundStyle(Theme.fg3)
+                            .padding(.horizontal, 2)
+                    }
+
+                    SectionTitle(text: "诊断")
+                    VStack(alignment: .leading, spacing: 6) {
+                        row("崩溃记录", "ant", detail: crashSummary) { showCrash = true }
+                        Text("闪退后在这里能看到死前最后做了什么，可以直接念给我听。")
                             .font(Theme.text(11))
                             .foregroundStyle(Theme.fg3)
                             .padding(.horizontal, 2)
@@ -75,6 +85,31 @@ struct SettingsSheet: View {
                     Button("关闭") { dismiss() }.foregroundStyle(Theme.fg2)
                 }
             }
+            .sheet(isPresented: $showCrash) {
+                NavigationStack {
+                    ScrollView {
+                        Text(CrashLog.read().isEmpty ? "没有记录。" : CrashLog.read())
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(Theme.fg2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .textSelection(.enabled)
+                    }
+                    .panelBackground()
+                    .navigationTitle("崩溃记录")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { showCrash = false }.foregroundStyle(Theme.fg2)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("清空") { CrashLog.clear(); showCrash = false }
+                                .foregroundStyle(Theme.red)
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
             .overlay(alignment: .top) {
                 if let toast {
                     Text(toast)
@@ -107,6 +142,10 @@ struct SettingsSheet: View {
                 Text(errorText ?? "")
             }
         }
+    }
+
+    private var crashSummary: String {
+        CrashLog.read().isEmpty ? "无" : "有记录"
     }
 
     private var version: String {

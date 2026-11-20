@@ -40,19 +40,36 @@ const cardHTML = `<!doctype html>
   html, body { margin: 0; padding: 0; background: transparent; }
   #stage { display: block; }
   #stage svg { display: block; }
+  #err { position: fixed; inset: 0; padding: 16px; font: 11px/1.5 ui-monospace;
+         color: #f87171; background: #171717; white-space: pre-wrap; display: none; }
 </style>
 </head>
 <body>
 <div id="stage"></div>
+<pre id="err"></pre>
 <script src="card.js"></script>
 <script>
   // 原生调用：renderCard('paper', '3:4', payload) -> svg 字符串
   window.renderCard = function (tpl, size, payload) {
-    var svg = window.__bean.buildSVG(tpl, size, payload || {});
-    document.getElementById('stage').innerHTML = svg;
-    return svg;
+    try {
+      var svg = window.__bean.buildSVG(tpl, size, payload || {});
+      document.getElementById('stage').innerHTML = svg;
+      return svg;
+    } catch (e) {
+      // 出错时把原因写在画布上，而不是留一片白 —— 白屏最难查
+      var box = document.getElementById('err');
+      box.style.display = 'block';
+      box.textContent = '卡片渲染失败：' + (e && e.message ? e.message : e);
+      throw e;
+    }
   };
-  window.ready = true;
+  // ready 只有在 card.js 真的把 __bean 挂上之后才算就绪
+  window.ready = !!(window.__bean && window.__bean.buildSVG);
+  if (!window.ready) {
+    var box = document.getElementById('err');
+    box.style.display = 'block';
+    box.textContent = 'card.js 没有加载起来（window.__bean 缺失）';
+  }
 </script>
 </body>
 </html>

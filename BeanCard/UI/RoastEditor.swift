@@ -9,6 +9,8 @@ struct RoastEditor: View {
 
     let batchID: UUID?
     var presetGreenID: UUID?
+    /// 烘完把新熟豆交给上层，让它直接跳到那支豆的详情（少走一步「去熟豆库找它」）
+    var onCreated: ((UUID) -> Void)? = nil
 
     @State private var greenID: UUID?
     @State private var roastDate = Date()
@@ -20,6 +22,7 @@ struct RoastEditor: View {
     @State private var roastedName = ""
     @State private var loaded = false
     @State private var showDeleteConfirm = false
+    @State private var showMore = false
 
     private var inputGrams: Double { Double(inputText) ?? 0 }
     private var outputGrams: Double { Double(outputText) ?? 0 }
@@ -84,19 +87,24 @@ struct RoastEditor: View {
                         lossCard
                     }
 
-                    SectionTitle(text: "机器与备注")
-                    VStack(spacing: 10) {
-                        FieldRow(label: "烘焙机", text: $machine, placeholder: "例如 KALEIDO M10")
-                        TextField("", text: $notes,
-                                  prompt: Text("火力、风门、一爆时间…").foregroundStyle(Theme.fg3),
-                                  axis: .vertical)
-                            .font(Theme.text(12))
-                            .foregroundStyle(Theme.fg)
-                            .lineLimit(2...5)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 8)
-                            .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
+                    DisclosureGroup(isExpanded: $showMore) {
+                        VStack(spacing: 10) {
+                            FieldRow(label: "烘焙机", text: $machine, placeholder: "例如 KALEIDO M10")
+                            TextField("", text: $notes,
+                                      prompt: Text("火力、风门、一爆时间…").foregroundStyle(Theme.fg3),
+                                      axis: .vertical)
+                                .font(Theme.text(12))
+                                .foregroundStyle(Theme.fg)
+                                .lineLimit(2...5)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 8)
+                                .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
+                        }
+                        .padding(.top, 8)
+                    } label: {
+                        SectionTitle(text: "机器与备注", trailing: showMore ? "" : "可不填")
                     }
+                    .tint(Theme.fg2)
 
                     if batchID == nil {
                         SectionTitle(text: "新建熟豆的名字", trailing: "可空，默认用生豆名")
@@ -120,7 +128,7 @@ struct RoastEditor: View {
                     Button("取消") { dismiss() }.foregroundStyle(Theme.fg2)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(batchID == nil ? "生成熟豆" : "保存") { save() }
+                    Button(batchID == nil ? "烘完入库" : "保存") { save() }
                         .fontWeight(.medium)
                         .foregroundStyle(canSave ? Theme.fg : Theme.fg3)
                         .disabled(!canSave)
@@ -148,6 +156,12 @@ struct RoastEditor: View {
                     roastedName = b.roastedName
                 } else if let presetGreenID {
                     greenID = presetGreenID
+                    if let g = store.green(presetGreenID) {
+                        let remain = store.remaining(ofGreen: g.id)
+                        let suggest = remain > 0 ? min(200, max(50, remain)) : 200
+                        inputText = String(Int(suggest))
+                        outputText = String(Int((suggest * 0.85).rounded()))
+                    }
                 } else {
                     greenID = store.greens.first?.id
                 }
@@ -295,14 +309,18 @@ struct RoastEditor: View {
         }
 
         guard let green else { return }
-        store.commitRoast(green: green,
-                          roastDate: roastDate,
-                          level: level,
-                          inputGrams: inputGrams,
-                          outputGrams: outputGrams,
-                          roastedName: roastedName,
-                          machine: machine,
-                          notes: notes)
-        dismiss()
+        let bean = store.commitRoast(green: green,
+                                     roastDate: roastDate,
+                                     level: level,
+                                     inputGrams: inputGrams,
+                                     outputGrams: outputGrams,
+                                     roastedName: roastedName,
+                                     machine: machine,
+                                     notes: notes)
+        if let onCreated {
+            onCreated(bean.id)          // 上层把 sheet 换成新熟豆的详情
+        } else {
+            dismiss()
+        }
     }
 }
