@@ -1,7 +1,8 @@
 name: build-native
 
-# 只做一件事：确认这套 Swift 代码能编译、单测能过。
+# 三件事：编译、单测、打未签名 IPA 并自动发 Release。
 # 本机没有 Xcode，编译只能交给 macOS runner，所以每次 push 都跑一遍。
+# 签名仍在你自己的电脑上做（Sideloadly + Apple ID）。
 
 on:
   push:
@@ -16,11 +17,26 @@ concurrency:
   group: build-native-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 40
+
     steps:
       - uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          V=$(grep -m1 'MARKETING_VERSION' project.yml | sed 's/.*MARKETING_VERSION:[[:space:]]*//' | tr -d '"' | tr -d ' ')
+          if [ -z "$V" ]; then echo "读不到 MARKETING_VERSION"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "版本 v$V · build ${{ github.run_number }}"
 
       - name: 装 XcodeGen
         run: brew install xcodegen
@@ -47,3 +63,54 @@ jobs:
             -scheme BeanCard \
             -destination "platform=iOS Simulator,id=$DEVICE" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: 编译真机包（不签名）
+        run: |
+          xcodebuild \
+            -project BeanCard.xcodeproj \
+            -scheme BeanCard \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -quiet \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build }}"
+
+      - name: 打包成 IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/BeanCard.app"
+          test -d "$APP" || { echo "没找到 $APP"; ls -R build/Build/Products || true; exit 1; }
+          rm -rf Payload BeanCard-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          rm -rf Payload/BeanCard.app/_CodeSignature
+          zip -qry "BeanCard-${{ steps.ver.outputs.tag }}-unsigned.ipa" Payload
+          ls -lh *.ipa
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeanCard-native-${{ steps.ver.outputs.tag }}-unsigned-ipa
+          path: "*.ipa"
+          retention-days: 30
+
+      - name: 建 Release 并附上 IPA
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: 豆卡原生 ${{ steps.ver.outputs.version }} (build ${{ steps.ver.outputs.build }})
+          files: "*.ipa"
+          fail_on_unmatched_files: true
+          body: |
+            **原生版未签名 IPA**：需要自己用 Sideloadly + Apple ID 签名后安装（免费账号 7 天有效）。
+
+            - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
+            - 提交：`${{ github.sha }}`
+            - 二进制：arm64，iOS 17+
+            - 与套壳版的区别：界面全是 SwiftUI，只有「预览卡片」那一个界面用 WKWebView 画 SVG
+
+            安装步骤见仓库 README。
