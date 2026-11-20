@@ -52,8 +52,8 @@ struct LibraryView: View {
             bottomBar
         }
         .panelBackground()
-        .sheet(item: $route) { route in
-            sheet(for: route)
+        .sheet(item: $route) { item in
+            sheet(for: item)
                 .presentationBackground(Theme.bg)
                 .presentationDragIndicator(.visible)
         }
@@ -304,6 +304,12 @@ struct LibraryView: View {
         .padding(.top, 70)
     }
 
+    /// 生豆库底部「烘这支豆」默认拿哪支：优先最近更新、且还有库存的那支。
+    /// 不弹选择器——真正常用的就是「刚买的那袋」，多点一下都是负担。
+    private var selectedGreenID: UUID? {
+        store.greens.first { store.remaining(ofGreen: $0.id) > 0 }?.id
+    }
+
     // MARK: 底部操作栏（brew-guide 的 BottomActionBar）
 
     private var bottomBar: some View {
@@ -383,8 +389,8 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func sheet(for route: Route) -> some View {
-        switch route {
+    private func sheet(for item: Route) -> some View {
+        switch item {
         case .roasted(let id):
             if let bean = store.roasted(id) {
                 RoastedEditor(beanID: bean.id)

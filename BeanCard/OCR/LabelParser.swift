@@ -154,34 +154,36 @@ enum LabelParser {
         }
 
         // 3.5) 带键的行优先覆盖：标签既然印了「产区: xxx」，就别让关键词扫描猜
-        if let v = labeled(lines, keys: ["产区", "大区", "地区", "Region", "REGION", "Area"]),
-           v.count <= 24 {
-            out.region = v
+        let regionValue = labeled(lines, keys: ["产区", "大区", "地区", "Region", "REGION", "Area"])
+        if !regionValue.isEmpty, regionValue.count <= 24 {
+            out.region = regionValue
             if !out.hits.contains("产区") { out.hits.append("产区") }
         }
-        if let v = labeled(lines, keys: ["庄园", "合作社", "处理站", "处理厂", "Farm", "FARM",
-                                         "Station", "Coop", "Cooperative", "Washing Station"]),
-           v.count <= 30 {
-            out.farm = v
+        let farmValue = labeled(lines, keys: ["庄园", "合作社", "处理站", "处理厂", "Farm", "FARM",
+                                              "Station", "Coop", "Cooperative", "Washing Station"])
+        if !farmValue.isEmpty, farmValue.count <= 30 {
+            out.farm = farmValue
             if !out.hits.contains("庄园") { out.hits.append("庄园") }
         }
-        if let v = labeled(lines, keys: ["品种", "Variety", "VARIETY", "Cultivar", "CULTIVAR"]), v.count <= 30 {
-            out.variety = v
+        let varietyValue = labeled(lines, keys: ["品种", "Variety", "VARIETY", "Cultivar", "CULTIVAR"])
+        if !varietyValue.isEmpty, varietyValue.count <= 30 {
+            out.variety = varietyValue
             if !out.hits.contains("品种") { out.hits.append("品种") }
         }
-        if let v = labeled(lines, keys: ["处理法", "处理方式", "处理", "Process", "PROCESS", "Processing"]),
-           v.count <= 16, let p = processName(from: v) {
+        let processValue = labeled(lines, keys: ["处理法", "处理方式", "处理", "Process", "PROCESS", "Processing"])
+        if !processValue.isEmpty, processValue.count <= 16, let p = processName(from: processValue) {
             out.process = p
             if !out.hits.contains("处理法") { out.hits.append("处理法") }
         }
-        if let v = labeled(lines, keys: ["生豆商", "进口商", "出口商", "Importer", "IMPORTER",
-                                         "Exporter", "EXPORTER", "Supplier", "Packer"]), v.count <= 34 {
-            out.importer = v
+        let importerValue = labeled(lines, keys: ["生豆商", "进口商", "出口商", "Importer", "IMPORTER",
+                                                  "Exporter", "EXPORTER", "Supplier", "Packer"])
+        if !importerValue.isEmpty, importerValue.count <= 34 {
+            out.importer = importerValue
             if !out.hits.contains("生豆商") { out.hits.append("生豆商") }
         }
-        if let v = labeled(lines, keys: ["批次", "批号", "Lot", "LOT", "Batch", "BATCH", "Lot No"]),
-           v.count <= 20 {
-            out.batch = v
+        let batchValue = labeled(lines, keys: ["批次", "批号", "Lot", "LOT", "Batch", "BATCH", "Lot No"])
+        if !batchValue.isEmpty, batchValue.count <= 20 {
+            out.batch = batchValue
             if !out.hits.contains("批次") { out.hits.append("批次") }
         }
 
