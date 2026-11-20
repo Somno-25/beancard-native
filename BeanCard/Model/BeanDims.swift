@@ -4,11 +4,11 @@ import Foundation
 ///
 /// 用结构体而不是 `[Double]`：字段名自带含义，写到模板时不用记下标。
 struct BeanDims: Codable, Hashable {
-    var acidity: Double = 8.0      // 酸质
-    var sweetness: Double = 8.0    // 甜感
-    var body: Double = 8.0         // 醇厚度
-    var aftertaste: Double = 8.0   // 余韵
-    var clean: Double = 8.0        // 干净度
+    var acidity: Double = 0      // 酸质
+    var sweetness: Double = 0    // 甜感
+    var body: Double = 0         // 醇厚度
+    var aftertaste: Double = 0   // 余韵
+    var clean: Double = 0        // 干净度
 
     static let labels = ["酸质", "甜感", "醇厚度", "余韵", "干净度"]
 

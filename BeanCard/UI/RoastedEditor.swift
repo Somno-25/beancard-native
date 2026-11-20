@@ -96,6 +96,12 @@ struct RoastedEditor: View {
                         DimSlider(label: "干净度", value: $draft.dims.clean)
                     }
                     .padding(.top, 2)
+                    if draft.dims.isEmpty {
+                        Text("五根条全为 0 时卡面不画结构块——没打分就不编。")
+                            .font(Theme.text(11))
+                            .foregroundStyle(Theme.fg3)
+                            .padding(.top, 4)
+                    }
 
                     SectionTitle(text: "卡片故事", trailing: "\(draft.story.count) 字")
                     TextField("", text: $draft.story,

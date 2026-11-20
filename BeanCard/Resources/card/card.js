@@ -100,6 +100,12 @@ function shade(hex, dl, ds){
 }
 
 /* ---------------------------------------------------------------- data */
+/* ---------------------------------------------------------------- templates */
+
+/* 风味 token 按词折行（不在词中间断开），并均衡各行长度 */
+/* ---------------------------------------------------------------- templates */
+
+/* 风味 token 按词折行（不在词中间断开），并均衡各行长度 */
 function flow(tokens, maxW, fs, sep){
   const gap = textW(sep, fs, 0);
   const wOf = arr => arr.reduce((a, t) => a + textW(t, fs, 0), 0) + Math.max(0, arr.length-1)*gap;
@@ -125,8 +131,6 @@ function flow(tokens, maxW, fs, sep){
 }
 
 /* A. 纸感极简：标题 / 风味 / 一句话 / 五维 / 规格，自上而下五段 */
-
-/* ── 三套卡面模板 ──────────────────────────────────── */
 function paper(d, W, H, s, pad){
   const ink = '#1B1712', mid = '#574A3D', soft = '#9E9080', hair = '#E3D8C7';
   const C = W - 2*pad;
@@ -134,6 +138,10 @@ function paper(d, W, H, s, pad){
   const nls = CJK.test(d.name) ? 0 : -nFs*0.012;   /* 负字距只给拉丁字母，汉字加了会挤 */
 
   let o = `<rect width="${W}" height="${H}" fill="#FBF8F1"/>`;
+
+  /* 没打分时五维整块不画，中段会空掉一大片，把风味/故事整体下移补掉 */
+  const dimsOn = !!(d.dims && DIMS.some(([k])=> Number(d.dims[k]) > 0));
+  const vshift = dimsOn ? 0 : 84*s;
 
   /* 顶部：拉丁字距与汉字分开画——给汉字加字距是最常见的排版错误 */
   const ty = 44*s;
@@ -166,10 +174,10 @@ function paper(d, W, H, s, pad){
 
   /* 风味：紧贴分隔线，是视线落下的第一块内容；字号小于豆名，不抢标题 */
   const ffs = 28*s, flh = ffs*1.24;
-  o += T(pad, cy + 30*s, 6.4*s, '#AC9E8E', SANS, 'TASTING NOTES', {ls:2.1*s, w:600});
+  o += T(pad, cy + 30*s + vshift, 6.4*s, '#AC9E8E', SANS, 'TASTING NOTES', {ls:2.1*s, w:600});
   const fl = flow(d.flavors.length ? d.flavors : ['待杯测'], C, ffs, '\u2002·\u2002').slice(0, 2);
-  fl.forEach((ln, i)=> o += T(pad, cy + 60*s + i*flh, ffs, ink, SERIF, ln, {w:500}));
-  let fy = cy + 60*s + (fl.length-1)*flh;
+  fl.forEach((ln, i)=> o += T(pad, cy + 60*s + vshift + i*flh, ffs, ink, SERIF, ln, {w:500}));
+  let fy = cy + 60*s + vshift + (fl.length-1)*flh;
 
   /* 一句话：让卡上有「人」的痕迹，也是中段留白的填充内容 */
   if (d.story){
@@ -180,6 +188,9 @@ function paper(d, W, H, s, pad){
 
   /* 五维结构：全宽连续条，五条读懂一支豆的骨架 */
   const ry = H - 128*s;
+  /* 没打分就整块不画 —— 别用默认值凑五根条，那是假信息 */
+  const hasDims = dimsOn;
+  if (hasDims) {
   const blockH = 30*s + 4*34*s;
   let sy = fy + 44*s;
   const gap = ry - blockH - sy;
@@ -196,6 +207,7 @@ function paper(d, W, H, s, pad){
     o += `<rect x="${x0}" y="${ly - 2.7*s}" width="${Math.max(2*s, wAll*v/10)}" height="${2.7*s}" fill="${ink}" opacity="0.78"/>`;
     o += T(W - pad, ly, 7.6*s, '#7D6F5F', MONO, v.toFixed(1), {anchor:'end'});
   });
+  }
 
   /* 规格底栏：两行四列，标签全部大写等宽，数值从属于豆名 */
   o += `<line x1="${pad}" y1="${ry}" x2="${W-pad}" y2="${ry}" stroke="${hair}" stroke-width="${0.9*s}"/>`;
@@ -346,9 +358,6 @@ function archive(d, W, H, s, pad){
   o += T(scx, scy + 13*s, 12.6*s, cream, SERIF, d.score, {anchor:'middle', w:600});
   return o;
 }
-/* ==== TEMPLATES-END ==== */
-
-/* ---------------------------------------------------------------- render */
 
 function buildBody(tpl, size, d){
   const [W,H] = SIZES[size];

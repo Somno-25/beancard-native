@@ -125,12 +125,31 @@ enum LabelParser {
             out.hits.append("品种")
         }
 
-        // 3) 处理法（按优先级，第一个命中的就是它）
-        for (name, words) in processes {
-            if words.contains(where: { lower.contains($0) }) {
-                out.process = name
-                out.hits.append("处理法")
-                break
+        // 3) 处理法。先逐行找「像处理法的那一行」，再退回全文按优先级扫。
+        //    为什么要分行：英文标签常写成 "Washed" 单独一行、风味里又出现 "honey"，
+        //    全文扫会先把 honey 当蜜处理，把 "蜜处理" 认成处理法 —— 这是错的。
+        var matched = false
+        for line in lines {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            // 处理法那一行通常很短、没有逗号（有逗号的多半是风味列表）
+            guard t.count <= 14, !line.contains(","), !t.isEmpty else { continue }
+            for (name, words) in processes {
+                if words.contains(where: { t.lowercased().contains($0) }) {
+                    out.process = name
+                    out.hits.append("处理法")
+                    matched = true
+                    break
+                }
+            }
+            if matched { break }
+        }
+        if !matched {
+            for (name, words) in processes {
+                if words.contains(where: { lower.contains($0) }) {
+                    out.process = name
+                    out.hits.append("处理法")
+                    break
+                }
             }
         }
 
