@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  #stage { display: block; }
+  #stage svg { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="card.js"></script>
+<script>
+  // 原生调用：renderCard('paper', '3:4', payload) -> svg 字符串
+  window.renderCard = function (tpl, size, payload) {
+    var svg = window.__bean.buildSVG(tpl, size, payload || {});
+    document.getElementById('stage').innerHTML = svg;
+    return svg;
+  };
+  window.ready = true;
+</script>
+</body>
+</html>
