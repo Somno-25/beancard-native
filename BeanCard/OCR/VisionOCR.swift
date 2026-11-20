@@ -119,7 +119,7 @@ enum VisionOCR {
         for ob in observations {
             let candidates = ob.topCandidates(3)
             guard let best = pick(candidates) else { continue }
-            pieces.append(Piece(text: best.text, conf: best.confidence, box: ob.boundingBox))
+            pieces.append(Piece(text: best.string, conf: best.confidence, box: ob.boundingBox))
         }
 
         // 按 y 聚类：中位高差小于 0.6 倍行高就算同一行
