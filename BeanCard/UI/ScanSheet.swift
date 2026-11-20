@@ -79,10 +79,14 @@ struct ScanSheet: View {
                 Task { await load(item) }
             }
             .sheet(isPresented: $showCamera) {
-                CameraPicker { shot in
-                    image = shot
-                    Task { await recognize(shot) }
-                }
+                CameraPicker(
+                    onPick: { shot in
+                        showCamera = false
+                        image = shot
+                        Task { await recognize(shot) }
+                    },
+                    onCancel: { showCamera = false }
+                )
                 .ignoresSafeArea()
             }
             .alert("没识别出来", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
@@ -288,7 +292,6 @@ struct ScanSheet: View {
         let chosen = useFields.isEmpty ? p : p.filtered(to: useFields)
         LabelScanner.apply(chosen, to: &bean)
         bean.source = .ocr
-        bean.notes = p.raw.isEmpty ? "" : ""
         _ = store.addGreen(bean)
         dismiss()
     }
@@ -323,7 +326,7 @@ extension ParsedLabel {
 /// 拍照入口在 iOS 17 上还没有，不用第三方库的话这是最短路径。
 struct CameraPicker: UIViewControllerRepresentable {
     var onPick: (UIImage) -> Void
-    @Environment(\.dismiss) private var dismiss
+    var onCancel: () -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -344,12 +347,13 @@ struct CameraPicker: UIViewControllerRepresentable {
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             if let image = info[.originalImage] as? UIImage {
                 parent.onPick(image)
+            } else {
+                parent.onCancel()
             }
-            parent.dismiss()
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
+            parent.onCancel()
         }
     }
 }

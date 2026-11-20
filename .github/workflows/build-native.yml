@@ -1,12 +1,14 @@
 name: build-native
 
-# 只为验证「数据层能不能编译 / 单测能不能过」。
-# 本机没有 Xcode，所以编译这件事交给 macOS runner。
+# 只做一件事：确认这套 Swift 代码能编译、单测能过。
+# 本机没有 Xcode，编译只能交给 macOS runner，所以每次 push 都跑一遍。
 
 on:
   push:
     paths:
-      - "native/**"
+      - "BeanCard/**"
+      - "BeanCardTests/**"
+      - "project.yml"
       - ".github/workflows/build-native.yml"
   workflow_dispatch:
 
@@ -24,11 +26,9 @@ jobs:
         run: brew install xcodegen
 
       - name: 生成工程
-        working-directory: native
         run: xcodegen generate
 
       - name: 编译
-        working-directory: native
         run: |
           xcodebuild \
             -project BeanCard.xcodeproj \
@@ -39,7 +39,6 @@ jobs:
             build
 
       - name: 单测
-        working-directory: native
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -m1 "iPhone 1[5-7]" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           echo "simulator: $DEVICE"

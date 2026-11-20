@@ -282,7 +282,7 @@ struct RoastEditor: View {
 
     private func save() {
         if let batchID {
-            store.mutateRoast(batchID) { b in
+            store.updateRoast(batchID) { b in
                 b.roastDate = roastDate
                 b.level = level
                 b.inputGrams = inputGrams

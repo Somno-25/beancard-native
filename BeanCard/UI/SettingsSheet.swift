@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 设置：导出 / 导入 / 关于。数据都在本地，这里就是唯一的搬运通道。
 struct SettingsSheet: View {
