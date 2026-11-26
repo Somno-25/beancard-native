@@ -1,111 +1,202 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 缩略图
+// MARK: - brew-guide 标志性缩略图（56px 小圆角 + 右下角带底色描边状态点）
 
-/// brew-guide 风格缩略块：有照片显照片，无照片显克制的文字首字块。
 struct PhotoThumbView: View {
     let image: UIImage?
     let fallbackText: String
-    var size: CGFloat = 46
+    var size: CGFloat = 56
     var cornerRadius: CGFloat = Theme.rThumb
+    var statusDotColor: Color? = nil
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(Theme.panel)
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipped()
+                } else {
+                    Text(String(fallbackText.prefix(1)))
+                        .font(.system(size: max(12, size * 0.25), weight: .medium))
+                        .foregroundStyle(Theme.fg3)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(Theme.line, lineWidth: 0.6)
+            )
+
+            if let dot = statusDotColor {
+                Circle()
+                    .fill(dot)
+                    .frame(width: 9, height: 9)
+                    .overlay(
+                        Circle().stroke(Theme.bg, lineWidth: 2)
+                    )
+                    .offset(x: 2, y: 2)
+            }
+        }
+    }
+}
+
+// MARK: - brew-guide 1em 赏味期微环（FlavorStatusRing 原生复刻）
+
+struct FlavorStatusRing: View {
+    let info: BeanPhaseInfo
+    var isFinished: Bool = false
+    var size: CGFloat = 13
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(Theme.panel3)
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipped()
+            if isFinished {
+                Circle()
+                    .stroke(Theme.fg3.opacity(0.35), lineWidth: 1.4)
+                Path { p in
+                    p.move(to: CGPoint(x: size * 0.32, y: size * 0.68))
+                    p.addLine(to: CGPoint(x: size * 0.68, y: size * 0.32))
+                }
+                .stroke(Theme.fg3.opacity(0.35), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            } else if info.phase == .declining {
+                Circle()
+                    .stroke(Theme.fg3.opacity(0.45),
+                            style: StrokeStyle(lineWidth: 1.4, dash: [2.2, 2.2]))
             } else {
-                Text(String(fallbackText.prefix(1)))
-                    .font(.system(size: size * 0.34, weight: .medium, design: .serif))
-                    .foregroundStyle(Theme.fg2)
+                let color = Theme.phaseColor(info.phase)
+                // 养豆顺时针进满，赏味显示剩余比例
+                let arc: CGFloat = info.phase == .resting
+                    ? CGFloat(max(0.12, info.progress))
+                    : CGFloat(max(0.08, 1.0 - info.progress))
+
+                Circle()
+                    .stroke(color.opacity(0.22), lineWidth: 1.6)
+                Circle()
+                    .trim(from: 0, to: arc)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .strokeBorder(Theme.line, lineWidth: 0.5)
-        )
     }
 }
 
-// MARK: - 列表行
+// MARK: - brew-guide 标志性渐隐细线底栏（BottomActionBar）
 
-/// brew-guide 风格列表行：左圆角缩略图、中间标题+meta+风味、右侧状态点或快捷操作。
-struct BeanRow<Trailing: View>: View {
+struct BrewBottomAction: Identifiable {
+    let id = UUID()
     let title: String
-    let meta: String
-    let thumbnail: UIImage?
-    let phase: BeanPhase?
-    var note: String? = nil
-    var dimmed: Bool = false
-    @ViewBuilder var trailing: () -> Trailing
+    var icon: String? = nil
+    var emphasized: Bool = false
+    let action: () -> Void
+}
 
-    init(title: String,
-         meta: String,
-         thumbnail: UIImage? = nil,
-         phase: BeanPhase? = nil,
-         note: String? = nil,
-         dimmed: Bool = false,
-         @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
-        self.title = title
-        self.meta = meta
-        self.thumbnail = thumbnail
-        self.phase = phase
-        self.note = note
-        self.dimmed = dimmed
-        self.trailing = trailing
-    }
+/// 顶部柔和渐隐蒙版 + 贯穿左右极细横线中间嵌纯文字操作（方案 A 的核心空气感来源）。
+struct BrewBottomActionBar: View {
+    let actions: [BrewBottomAction]
 
     var body: some View {
-        HStack(alignment: .center, spacing: 11) {
-            PhotoThumbView(image: thumbnail, fallbackText: title, size: 46)
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg],
+                           startPoint: .top,
+                           endPoint: .bottom)
+                .frame(height: 28)
+                .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(Theme.text(13.5, weight: .medium))
-                        .foregroundStyle(Theme.fg)
-                        .lineLimit(1)
-                    if let phase {
-                        Circle()
-                            .fill(Theme.phaseColor(phase))
-                            .frame(width: 6, height: 6)
+            HStack(spacing: 0) {
+                Rectangle().fill(Theme.line).frame(height: 0.6)
+
+                HStack(spacing: 0) {
+                    ForEach(Array(actions.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 {
+                            Rectangle()
+                                .fill(Theme.line)
+                                .frame(width: 14, height: 0.6)
+                                .padding(.horizontal, 10)
+                        }
+                        Button(action: item.action) {
+                            HStack(spacing: 4) {
+                                if let icon = item.icon {
+                                    Image(systemName: icon)
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                Text(item.title)
+                                    .font(Theme.text(12, weight: .medium))
+                                    .fixedSize()
+                            }
+                            .foregroundStyle(item.emphasized ? Theme.fg : Theme.fg2)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 14)
 
-                if !meta.isEmpty {
-                    Text(meta)
-                        .font(Theme.text(11.5))
-                        .foregroundStyle(Theme.fg3)
-                        .lineLimit(1)
-                }
-
-                if let note, !note.isEmpty {
-                    Text(note)
-                        .font(Theme.text(11))
-                        .foregroundStyle(Theme.fg2)
-                        .lineLimit(1)
-                }
+                Rectangle().fill(Theme.line).frame(height: 0.6)
             }
-
-            Spacer(minLength: 6)
-
-            trailing()
+            .padding(.bottom, 8)
+            .background(Theme.bg)
         }
-        .padding(.vertical, 10)
-        .opacity(dimmed ? 0.52 : 1)
-        .contentShape(Rectangle())
     }
 }
 
-// MARK: - 表单控件
+// MARK: - 虚线下划线可点数值（brew-guide RemainingEdit 灵魂）
+
+struct DashedValueLabel: View {
+    let text: String
+    var showDash: Bool = true
+
+    var body: some View {
+        Text(text)
+            .monospacedDigit()
+            .overlay(alignment: .bottom) {
+                if showDash {
+                    DashedLine()
+                        .stroke(Theme.fg3.opacity(0.75), style: StrokeStyle(lineWidth: 0.9, dash: [2.5, 2]))
+                        .frame(height: 1)
+                        .offset(y: 1)
+                }
+            }
+    }
+}
+
+private struct DashedLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.width, y: rect.midY))
+        return p
+    }
+}
+
+// MARK: - brew-guide 左 64px 灰标签平铺详情行（无卡片套娃）
+
+struct BrewKVRow<Content: View>: View {
+    let label: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(label)
+                .font(Theme.text(12, weight: .medium))
+                .foregroundStyle(Theme.fg3)
+                .frame(width: 60, alignment: .leading)
+                .padding(.top, 1)
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - 表单控件（克制无硬描边风）
 
 struct FieldRow: View {
     let label: String
@@ -117,9 +208,9 @@ struct FieldRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label)
-                .font(Theme.text(11))
+                .font(Theme.text(11, weight: .medium))
                 .foregroundStyle(Theme.fg3)
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.fg3.opacity(0.6)))
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.fg3.opacity(0.55)))
                 .font(mono ? Theme.mono : Theme.text(13))
                 .foregroundStyle(Theme.fg)
                 .keyboardType(keyboard)
@@ -127,8 +218,7 @@ struct FieldRow: View {
                 .autocorrectionDisabled()
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
-                .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
         }
     }
 }
@@ -145,7 +235,9 @@ struct NumberRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(Theme.text(11)).foregroundStyle(Theme.fg3)
+            Text(label)
+                .font(Theme.text(11, weight: .medium))
+                .foregroundStyle(Theme.fg3)
             HStack(spacing: 4) {
                 TextField("0", text: $text)
                     .font(Theme.mono)
@@ -167,8 +259,7 @@ struct NumberRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
         }
         .onAppear { syncFromValue() }
         .onChange(of: value) { _, _ in
@@ -185,7 +276,7 @@ struct NumberRow: View {
     }
 }
 
-/// 分段控件（模板、尺寸、主题共用）。
+/// 极轻分段选择器（设置页 / 抽屉用）。
 struct SegmentedPicker<T: Hashable>: View {
     let items: [T]
     let title: (T) -> String
@@ -202,22 +293,22 @@ struct SegmentedPicker<T: Hashable>: View {
                 } label: {
                     Text(title(item))
                         .font(Theme.text(12, weight: on ? .medium : .regular))
-                        .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                        .foregroundStyle(on ? Theme.fg : Theme.fg3)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
-                        .background(on ? Theme.fg : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+                        .background(on ? Theme.panel2 : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .shadow(color: on ? Color.black.opacity(0.05) : .clear, radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line, lineWidth: 0.5))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
-/// 风味选择器：常用预设 + 自定义输入（解决 AI 识别出的新风味无法展示和修改的问题）。
+/// 风味选择器（brew-guide 小圆角轻灰标签 + 自定义风味输入）。
 struct FlavorChips: View {
     @Binding var selected: [String]
     let maxCount: Int
@@ -230,8 +321,7 @@ struct FlavorChips: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 已选自定义风味（点一下移除）
+        VStack(alignment: .leading, spacing: 9) {
             if !customSelected.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(customSelected, id: \.self) { word in
@@ -243,16 +333,15 @@ struct FlavorChips: View {
                                 Image(systemName: "xmark").font(.system(size: 8.5, weight: .semibold))
                             }
                             .foregroundStyle(Theme.bg)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Theme.fg, in: Capsule())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4.5)
+                            .background(Theme.fg, in: RoundedRectangle(cornerRadius: 4))
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
 
-            // 12 个常用风味预设
             FlowLayout(spacing: 6) {
                 ForEach(Flavor.allCases) { f in
                     let on = selected.contains(f.rawValue)
@@ -270,36 +359,33 @@ struct FlavorChips: View {
                             Text(f.rawValue).font(Theme.text(12))
                         }
                         .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(on ? Theme.fg : Theme.panel2, in: Capsule())
-                        .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 0.6))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4.5)
+                        .background(on ? Theme.fg : Theme.panel, in: RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.plain)
-                    .opacity(!on && selected.count >= maxCount ? 0.38 : 1)
+                    .opacity(!on && selected.count >= maxCount ? 0.36 : 1)
                 }
             }
 
-            // 添加自定义风味词
             if selected.count < maxCount {
                 HStack(spacing: 8) {
                     TextField("", text: $customInput,
-                              prompt: Text("添加自定义风味（如 白桃、佛手柑、红茶）").foregroundStyle(Theme.fg3.opacity(0.65)))
+                              prompt: Text("输入自定义风味，逗号分隔（如 白桃、佛手柑）").foregroundStyle(Theme.fg3.opacity(0.6)))
                         .font(Theme.text(12))
                         .foregroundStyle(Theme.fg)
                         .submitLabel(.done)
                         .onSubmit { addCustom() }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
 
                     Button("添加") { addCustom() }
                         .font(Theme.text(12, weight: .medium))
-                        .foregroundStyle(canAddCustom ? Theme.bg : Theme.fg3)
-                        .padding(.horizontal, 12)
+                        .foregroundStyle(canAddCustom ? Theme.fg : Theme.fg3)
+                        .padding(.horizontal, 11)
                         .padding(.vertical, 7)
-                        .background(canAddCustom ? Theme.fg : Theme.panel3, in: RoundedRectangle(cornerRadius: 8))
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
                         .buttonStyle(.plain)
                         .disabled(!canAddCustom)
                 }
@@ -395,20 +481,19 @@ struct SectionTitle: View {
     var body: some View {
         HStack {
             Text(text)
-                .font(.system(size: 11, weight: .medium))
-                .tracking(0.8)
+                .font(Theme.text(11.5, weight: .medium))
                 .foregroundStyle(Theme.fg3)
             Spacer()
             if let trailing, !trailing.isEmpty {
                 Text(trailing).font(Theme.monoSmall).foregroundStyle(Theme.fg3)
             }
         }
-        .padding(.top, 16)
+        .padding(.top, 18)
         .padding(.bottom, 7)
     }
 }
 
-// MARK: - 通用弹窗工具（系统分享 / 全屏看原图）
+// MARK: - 通用弹窗工具
 
 struct ShareActivitySheet: UIViewControllerRepresentable {
     let items: [Any]
@@ -420,7 +505,6 @@ struct ShareActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
-/// 全屏查看生豆标签原图或豆袋照片。
 struct FullImageViewer: View {
     let image: UIImage
     let title: String

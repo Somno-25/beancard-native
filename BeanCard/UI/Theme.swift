@@ -1,52 +1,57 @@
 import SwiftUI
 import UIKit
 
-/// 设计 Token：延续 brew-guide 的极简克制中性色阶，原生自适应浅色 / 深色模式。
-/// 彩色只保留在赏味期状态点与危险动作上，其余保持干净黑白灰与等宽数字。
+/// 设计 Token（方案 A · 原味手账 Brew Quiet）：
+/// 深度对齐 brew-guide 的极简手账色阶——浅色为润泽中性纸白 #FAFAFA，深色为静谧深炭 #141414；
+/// 抛弃厚重圆角白盒与纯黑砸块，依靠留白、12pt 柔墨层级、极细发丝线和极克制的语义状态点建立秩序。
 enum Theme {
 
-    // MARK: 底色层级（浅色为暖中性白/灰，深色为 #171717 工作台）
+    // MARK: 底色层级
 
-    static let bg     = Color.adaptive(light: 0xFAFAFA, dark: 0x171717)
-    static let panel  = Color.adaptive(light: 0xF2F2F0, dark: 0x1D1D1D)
-    static let panel2 = Color.adaptive(light: 0xFFFFFF, dark: 0x222222)
-    static let panel3 = Color.adaptive(light: 0xECECE9, dark: 0x292929)
+    /// 主画布底色：neutral-50 / neutral-900
+    static let bg     = Color.adaptive(light: 0xFAFAFA, dark: 0x141414)
+    /// 极轻柔和灰块（风味条、标签底、未选中轻量底）：neutral-100 / neutral-800@40%
+    static let panel  = Color.adaptive(light: 0xF2F2F2, dark: 0x1F1F1F)
+    /// 浮层与抽屉表面（原位扣减浮窗、输入底）：white / neutral-900+
+    static let panel2 = Color.adaptive(light: 0xFFFFFF, dark: 0x1E1E1E)
+    /// 轻按压态 / 次级柔和底
+    static let panel3 = Color.adaptive(light: 0xEFEFEF, dark: 0x262626)
 
-    // 发丝线：极细分隔线与控件描边
-    static let line   = Color.adaptive(light: 0x000000, lightAlpha: 0.07,
-                                       dark: 0xFFFFFF, darkAlpha: 0.08)
-    static let line2  = Color.adaptive(light: 0x000000, lightAlpha: 0.14,
-                                       dark: 0xFFFFFF, darkAlpha: 0.15)
+    // 发丝线：极克制的 6%~12% 分隔与描边
+    static let line   = Color.adaptive(light: 0x000000, lightAlpha: 0.065,
+                                       dark: 0xFFFFFF, darkAlpha: 0.075)
+    static let line2  = Color.adaptive(light: 0x000000, lightAlpha: 0.13,
+                                       dark: 0xFFFFFF, darkAlpha: 0.14)
 
-    // 文字三级
-    static let fg     = Color.adaptive(light: 0x171717, dark: 0xF5F5F5)
-    static let fg2    = Color.adaptive(light: 0x525252, dark: 0xA3A3A3)
-    static let fg3    = Color.adaptive(light: 0x8A8A8A, dark: 0x737373)
+    // 柔墨文字三级（不用死黑 #000，更耐看）
+    static let fg     = Color.adaptive(light: 0x1F1F1F, dark: 0xF2F2F2)
+    static let fg2    = Color.adaptive(light: 0x575757, dark: 0xA3A3A3)
+    static let fg3    = Color.adaptive(light: 0x8F8F8F, dark: 0x6E6E6E)
 
-    // 语义色点：仅在赏味状态和警示处使用
-    static let amber  = Color.adaptive(light: 0xD97706, dark: 0xFBBF24)   // 养豆
-    static let green  = Color.adaptive(light: 0x16A34A, dark: 0x4ADE80)   // 赏味
+    // 语义色：仅在赏味期圆点、微环与危险删除处极克制使用
+    static let amber  = Color.adaptive(light: 0xF59E0B, dark: 0xFBBF24)   // 养豆
+    static let green  = Color.adaptive(light: 0x22C55E, dark: 0x4ADE80)   // 赏味
     static let red    = Color.adaptive(light: 0xDC2626, dark: 0xF87171)   // 衰退 / 删除
-    static let blue   = Color.adaptive(light: 0x2563EB, dark: 0x60A5FA)   // 提示
-    static let accent = Color.adaptive(light: 0xC48A1C, dark: 0xECBA3D)
+    static let blue   = Color.adaptive(light: 0x2563EB, dark: 0x60A5FA)
+    static let accent = Color.adaptive(light: 0x8C5A2B, dark: 0xD4A26A)
 
-    // 字号与排版
-    static func text(_ size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
+    // 字号：主正文偏 12–13pt，数字全部 tabular 对齐
+    static func text(_ size: CGFloat = 12.5, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
 
     static let mono = Font.system(size: 12, weight: .medium).monospacedDigit()
     static let monoSmall = Font.system(size: 11, weight: .medium).monospacedDigit()
 
-    // 圆角
-    static let rThumb: CGFloat = 6
-    static let rCard: CGFloat = 10
+    // 圆角：极克制小圆角（brew-guide 缩略图 4–5pt，标签 3–4pt）
+    static let rThumb: CGFloat = 5
+    static let rCard: CGFloat = 8
 
     static func phaseColor(_ phase: BeanPhase) -> Color {
         switch phase {
         case .resting: return amber
         case .peak: return green
-        case .declining: return red
+        case .declining: return fg3
         }
     }
 }

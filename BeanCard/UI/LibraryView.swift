@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 主界面（brew-guide 骨架）：
-/// 顶部只留「熟豆 / 生豆」两个主视图；点击进入「浏览/操作优先」的详情页，
-/// 生豆行右侧直接放一枚「烘」按钮，一键开始烘一炉并直跳新熟豆的豆卡。
+/// 主界面（方案 A · 原味手账 Brew Quiet）：
+/// 1) 顶部零胶囊：宽字距纯文字 Tab（熟豆 / 生豆）+ 右侧极简搜索与设置图标；
+/// 2) 列表零分割线、22pt 宽松呼吸间距、56px 小圆角缩略图右下带描边状态点；
+/// 3) 点击熟豆行里带虚线下划线的克数，原位弹出 brew-guide 式悬浮小浮窗（-15g / -18g / 自定义 / 喝完）；
+/// 4) 底部为渐隐蒙版 + 细横线居中文字底栏（BrewBottomActionBar）。
 struct LibraryView: View {
     @Environment(BeanStore.self) private var store
 
@@ -37,42 +39,69 @@ struct LibraryView: View {
 
     @State private var tab: Tab = .roasted
     @State private var query = ""
+    @State private var showSearch = false
     @State private var filter = "全部"
     @State private var navPath: [NavDest] = []
     @State private var sheetRoute: SheetRoute?
 
+    /// 当前展开原位扣减浮窗的熟豆 ID（点击虚线克数呼出）
+    @State private var activePopoverBeanID: UUID?
+    @State private var customConsumeBeanID: UUID?
+    @State private var customConsumeText = ""
+
+    @FocusState private var searchFocused: Bool
+
     var body: some View {
         NavigationStack(path: $navPath) {
-            VStack(spacing: 0) {
-                header
-                if let problem = store.lastProblem {
-                    problemBanner(problem)
-                }
-                tabBar
-                searchBar
-                filterBar
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    topNavBar
 
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        if tab == .roasted {
-                            roastedList
-                        } else {
-                            greenList
-                        }
+                    if showSearch || !query.isEmpty {
+                        inlineSearchBar
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                }
-                .scrollIndicators(.hidden)
 
-                bottomBar
+                    if let problem = store.lastProblem {
+                        problemBanner(problem)
+                    }
+
+                    filterStrip
+
+                    ScrollView {
+                        LazyVStack(spacing: 22) {
+                            if tab == .roasted {
+                                roastedList
+                            } else {
+                                greenList
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .padding(.bottom, 96)
+                    }
+                    .scrollIndicators(.hidden)
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            if activePopoverBeanID != nil {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    activePopoverBeanID = nil
+                                }
+                            }
+                        }
+                    )
+                }
+
+                // brew-guide 标志性渐隐细线底栏
+                BrewBottomActionBar(actions: bottomActions)
             }
             .panelBackground()
             .navigationBarHidden(true)
             .navigationDestination(for: NavDest.self) { dest in
                 switch dest {
                 case .roasted(let id):
-                    RoastedDetailView(beanID: id)
+                    RoastedDetailView(beanID: id) { greenID in
+                        navPath.append(.green(greenID))
+                    }
                 case .green(let id):
                     GreenDetailView(greenID: id) { newRoastedID in
                         tab = .roasted
@@ -83,161 +112,197 @@ struct LibraryView: View {
             .sheet(item: $sheetRoute) { item in
                 sheetView(for: item)
                     .presentationBackground(Theme.bg)
-                    .presentationDragIndicator(.visible)
+            }
+            .alert("自定义扣减克数",
+                   isPresented: Binding(get: { customConsumeBeanID != nil },
+                                        set: { if !$0 { customConsumeBeanID = nil; customConsumeText = "" } })) {
+                TextField("例如 15", text: $customConsumeText)
+                    .keyboardType(.decimalPad)
+                Button("扣减") {
+                    if let id = customConsumeBeanID, let g = Double(customConsumeText), g > 0 {
+                        store.consumeRoasted(id, grams: g)
+                    }
+                    customConsumeBeanID = nil
+                    customConsumeText = ""
+                }
+                Button("取消", role: .cancel) {
+                    customConsumeBeanID = nil
+                    customConsumeText = ""
+                }
+            } message: {
+                Text("输入本次冲煮消耗的克数")
             }
         }
         .tint(Theme.fg)
     }
 
-    // MARK: 头部
+    // MARK: 顶部无框文字 Tab 栏
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("豆卡")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.fg)
-            Text("BEANCARD")
-                .font(.system(size: 9.5, weight: .medium))
-                .tracking(1.6)
-                .foregroundStyle(Theme.fg3)
-            Spacer()
-            Button {
-                sheetRoute = .settings
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.fg2)
-                    .padding(6)
+    private var topNavBar: some View {
+        HStack(alignment: .center) {
+            HStack(spacing: 24) {
+                ForEach(Tab.allCases) { t in
+                    let on = tab == t
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            tab = t
+                            filter = "全部"
+                            activePopoverBeanID = nil
+                        }
+                    } label: {
+                        Text(t.rawValue)
+                            .font(Theme.text(13, weight: .medium))
+                            .tracking(1.8)
+                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                            .padding(.top, 10)
+                            .padding(.bottom, 12)
+                            .overlay(alignment: .bottom) {
+                                if on {
+                                    Rectangle()
+                                        .fill(Theme.fg)
+                                        .frame(height: 1.5)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
+
+            Spacer()
+
+            HStack(spacing: 16) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        showSearch.toggle()
+                        if !showSearch { query = "" }
+                        searchFocused = showSearch
+                    }
+                } label: {
+                    Image(systemName: showSearch ? "xmark" : "magnifyingglass")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(showSearch ? Theme.fg : Theme.fg2)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    sheetRoute = .settings
+                } label: {
+                    Image(systemName: "equal")
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(Theme.fg2)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 20)
+        .hairlineBottom()
+    }
+
+    private var inlineSearchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.fg3)
+            TextField("", text: $query,
+                      prompt: Text(tab == .roasted ? "搜索豆名、产区、风味…" : "搜索生豆、产区、品种、生豆商…")
+                        .foregroundStyle(Theme.fg3))
+                .font(Theme.text(12.5))
+                .foregroundStyle(Theme.fg)
+                .focused($searchFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.fg3)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 9)
+        .hairlineBottom()
     }
 
     private func problemBanner(_ text: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.amber)
+            Circle().fill(Theme.amber).frame(width: 6, height: 6)
             Text(text)
-                .font(Theme.text(11))
+                .font(Theme.text(11.5))
                 .foregroundStyle(Theme.fg2)
                 .lineLimit(2)
             Spacer()
-            Button {
-                store.clearProblem()
-            } label: {
+            Button { store.clearProblem() } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.fg3)
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.amber.opacity(0.35), lineWidth: 0.6))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .background(Theme.panel)
     }
 
-    // MARK: 视图切换（熟豆 / 生豆）
-
-    private var tabBar: some View {
-        HStack(spacing: 3) {
-            ForEach(Tab.allCases) { t in
-                let on = tab == t
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        tab = t
-                        filter = "全部"
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(t.rawValue)
-                            .font(Theme.text(13, weight: on ? .medium : .regular))
-                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
-                        Text("\(count(for: t))")
-                            .font(Theme.monoSmall)
-                            .foregroundStyle(on ? Theme.fg2 : Theme.fg3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(on ? Theme.panel2 : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 7))
-                    .shadow(color: on ? Color.black.opacity(0.06) : .clear, radius: 2, y: 1)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 10)
-    }
-
-    // MARK: 搜索与筛选
-
-    private var searchBar: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.fg3)
-            TextField("", text: $query,
-                      prompt: Text(tab == .roasted ? "搜索熟豆、产区、风味" : "搜索生豆、产区、品种、生豆商")
-                        .foregroundStyle(Theme.fg3))
-                .font(Theme.text(13))
-                .foregroundStyle(Theme.fg)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.fg3)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
+    // MARK: 极简无框筛选条 + 右侧等宽库存摘要
 
     private var filters: [String] {
         switch tab {
-        case .roasted: return ["全部", "在喝", "养豆", "赏味", "衰退", "已喝完"]
+        case .roasted: return ["全部", "在喝", "养豆", "赏味", "喝完"]
         case .green:   return ["全部", "有货", "用完"]
         }
     }
 
-    private var filterBar: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(filters, id: \.self) { f in
-                    let on = filter == f
-                    Button { filter = f } label: {
-                        Text(f)
-                            .font(Theme.text(11.5, weight: on ? .medium : .regular))
-                            .foregroundStyle(on ? Theme.bg : Theme.fg3)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(on ? Theme.fg : Theme.panel, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
+    private var summaryText: String {
+        switch tab {
+        case .roasted:
+            let active = store.roasted.filter { !$0.isFinished }
+            let grams = Int(active.reduce(0) { $0 + max(0, $1.remainingGrams) }.rounded())
+            return grams > 0 ? "\(active.count) 支 · \(grams)g" : "\(store.roasted.count) 支"
+        case .green:
+            let total = Int(store.greens.reduce(0) { $0 + store.remaining(ofGreen: $1.id) }.rounded())
+            return total > 0 ? "\(store.greens.count) 支 · \(total)g" : "\(store.greens.count) 支"
         }
-        .scrollIndicators(.hidden)
-        .padding(.bottom, 6)
     }
 
-    // MARK: 熟豆列表
+    private var filterStrip: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 16) {
+                    ForEach(filters, id: \.self) { f in
+                        let on = filter == f
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                filter = f
+                                activePopoverBeanID = nil
+                            }
+                        } label: {
+                            Text(f)
+                                .font(Theme.text(11.5, weight: on ? .medium : .regular))
+                                .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                                .padding(.vertical, 9)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+
+            Text(summaryText)
+                .font(Theme.monoSmall)
+                .foregroundStyle(Theme.fg3)
+                .padding(.leading, 10)
+        }
+        .padding(.horizontal, 20)
+        .hairlineBottom()
+    }
+
+    // MARK: 熟豆列表（brew-guide BeanListItem 原生复刻）
 
     private var filteredRoasted: [RoastedBean] {
         store.roasted
@@ -247,12 +312,11 @@ struct LibraryView: View {
             }
             .filter { bean in
                 switch filter {
-                case "在喝":   return !bean.isFinished
-                case "养豆":   return !bean.isFinished && store.phase(of: bean).phase == .resting
-                case "赏味":   return !bean.isFinished && store.phase(of: bean).phase == .peak
-                case "衰退":   return !bean.isFinished && store.phase(of: bean).phase == .declining
-                case "已喝完": return bean.isFinished
-                default:      return true
+                case "在喝": return !bean.isFinished
+                case "养豆": return !bean.isFinished && store.phase(of: bean).phase == .resting
+                case "赏味": return !bean.isFinished && store.phase(of: bean).phase == .peak
+                case "喝完": return bean.isFinished
+                default:    return true
                 }
             }
     }
@@ -264,66 +328,169 @@ struct LibraryView: View {
             emptyState
         } else {
             ForEach(items) { bean in
-                let info = store.phase(of: bean)
-                let thumb = store.image(named: store.effectivePhotoFile(for: bean))
-                let statusText = bean.isFinished ? "已喝完" : info.hint
-                let meta = [bean.level.short, statusText, bean.weightText]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · ")
-
-                NavigationLink(value: NavDest.roasted(bean.id)) {
-                    BeanRow(title: bean.displayTitle,
-                            meta: meta,
-                            thumbnail: thumb,
-                            phase: bean.isFinished ? nil : info.phase,
-                            note: bean.flavors.prefix(3).joined(separator: " · "),
-                            dimmed: bean.isFinished) {
-                        if bean.isFinished {
-                            Text("喝完")
-                                .font(Theme.text(10))
-                                .foregroundStyle(Theme.fg3)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2.5)
-                                .background(Theme.panel3, in: Capsule())
-                        } else {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Theme.fg3.opacity(0.6))
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    if !bean.isFinished && bean.weightGrams > 0 {
-                        let g = Int(store.settings.defaultBrewGrams)
-                        Button {
-                            store.consumeRoasted(bean.id, grams: store.settings.defaultBrewGrams)
-                        } label: {
-                            Label("扣减 \(g)g", systemImage: "minus.circle")
-                        }
-                    }
-                    if bean.isFinished {
-                        Button {
-                            store.reopenRoasted(bean.id)
-                        } label: {
-                            Label("恢复在喝", systemImage: "arrow.uturn.backward")
-                        }
-                    } else {
-                        Button {
-                            store.markRoastedFinished(bean.id)
-                        } label: {
-                            Label("标记喝完", systemImage: "checkmark.circle")
-                        }
-                    }
-                    Button(role: .destructive) {
-                        store.deleteRoasted(bean.id)
-                    } label: {
-                        Label("删除熟豆", systemImage: "trash")
-                    }
-                }
-                hairline
+                roastedRow(bean)
             }
         }
+    }
+
+    private func roastedRow(_ bean: RoastedBean) -> some View {
+        let info = store.phase(of: bean)
+        let thumb = store.image(named: store.effectivePhotoFile(for: bean))
+        let dotColor: Color? = bean.isFinished ? nil : (info.phase == .declining ? nil : Theme.phaseColor(info.phase))
+        let isPopoverOpen = activePopoverBeanID == bean.id
+
+        return VStack(alignment: .trailing, spacing: 8) {
+            HStack(alignment: .top, spacing: 13) {
+                NavigationLink(value: NavDest.roasted(bean.id)) {
+                    PhotoThumbView(image: thumb,
+                                   fallbackText: bean.displayTitle,
+                                   size: 56,
+                                   cornerRadius: Theme.rThumb,
+                                   statusDotColor: dotColor)
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    NavigationLink(value: NavDest.roasted(bean.id)) {
+                        Text(bean.displayTitle)
+                            .font(Theme.text(12.5, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+
+                    // Meta 行：状态 · 可点击的虚线剩余克数 · 烘焙度
+                    HStack(spacing: 6) {
+                        Text(bean.isFinished ? shortDate(bean.roastDate) : shortPhaseText(info))
+                            .foregroundStyle(bean.isFinished ? Theme.fg3 : Theme.fg2)
+
+                        if bean.weightGrams > 0 {
+                            Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
+
+                            Button {
+                                withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                    activePopoverBeanID = (activePopoverBeanID == bean.id) ? nil : bean.id
+                                }
+                            } label: {
+                                HStack(spacing: 0) {
+                                    DashedValueLabel(text: "\(Int(bean.remainingGrams))",
+                                                     showDash: !bean.isFinished)
+                                    Text("/\(Int(bean.weightGrams))克")
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(bean.isFinished ? Theme.fg3 : Theme.fg2)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
+                        Text(bean.level.short)
+                            .foregroundStyle(bean.isFinished ? Theme.fg3 : Theme.fg2)
+                    }
+                    .font(Theme.text(11.5, weight: .medium))
+                    .lineLimit(1)
+
+                    // 风味 / 短句轻灰条（brew-guide bg-neutral-100 px-1.5 py-1 rounded）
+                    let noteText = !bean.flavors.isEmpty
+                        ? bean.flavors.joined(separator: "、")
+                        : bean.story
+                    if !noteText.isEmpty {
+                        NavigationLink(value: NavDest.roasted(bean.id)) {
+                            Text(noteText)
+                                .font(Theme.text(11, weight: .medium))
+                                .foregroundStyle(Theme.fg2.opacity(0.85))
+                                .lineLimit(1)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .opacity(bean.isFinished ? 0.46 : 1)
+            .contextMenu {
+                if !bean.isFinished && bean.weightGrams > 0 {
+                    let g = Int(store.settings.defaultBrewGrams)
+                    Button {
+                        store.consumeRoasted(bean.id, grams: store.settings.defaultBrewGrams)
+                    } label: {
+                        Label("扣减 \(g)g", systemImage: "minus.circle")
+                    }
+                }
+                if bean.isFinished {
+                    Button { store.reopenRoasted(bean.id) } label: {
+                        Label("恢复在喝", systemImage: "arrow.uturn.backward")
+                    }
+                } else {
+                    Button { store.markRoastedFinished(bean.id) } label: {
+                        Label("标记喝完", systemImage: "checkmark.circle")
+                    }
+                }
+                Button(role: .destructive) {
+                    store.deleteRoasted(bean.id)
+                } label: {
+                    Label("删除熟豆", systemImage: "trash")
+                }
+            }
+
+            // 原位悬浮扣减浮窗（点击虚线克数展开）
+            if isPopoverOpen {
+                inlineConsumePopover(for: bean)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+            }
+        }
+    }
+
+    private func inlineConsumePopover(for bean: RoastedBean) -> some View {
+        let g1 = Int(store.settings.defaultBrewGrams)
+        let g2 = g1 == 18 ? 15 : 18
+
+        return HStack(spacing: 6) {
+            if !bean.isFinished {
+                popChip("-\(g1)g") {
+                    store.consumeRoasted(bean.id, grams: Double(g1))
+                    withAnimation { activePopoverBeanID = nil }
+                }
+                popChip("-\(g2)g") {
+                    store.consumeRoasted(bean.id, grams: Double(g2))
+                    withAnimation { activePopoverBeanID = nil }
+                }
+                popChip("自定义") {
+                    activePopoverBeanID = nil
+                    customConsumeBeanID = bean.id
+                }
+                popChip("喝完", accent: true) {
+                    store.markRoastedFinished(bean.id)
+                    withAnimation { activePopoverBeanID = nil }
+                }
+            } else {
+                popChip("恢复在喝", accent: true) {
+                    store.reopenRoasted(bean.id)
+                    withAnimation { activePopoverBeanID = nil }
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line2, lineWidth: 0.6))
+        .shadow(color: .black.opacity(0.11), radius: 14, y: 5)
+    }
+
+    private func popChip(_ title: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.monoSmall)
+                .foregroundStyle(accent ? Theme.bg : Theme.fg)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(accent ? Theme.fg : Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 生豆列表
@@ -351,139 +518,158 @@ struct LibraryView: View {
             emptyState
         } else {
             ForEach(items) { g in
-                let left = store.remaining(ofGreen: g.id)
-                let depleted = g.weightGrams > 0 && left <= 0
-                let thumb = store.image(named: g.labelImageFile)
-                let origin = [g.country, g.region].filter { !$0.isEmpty }.joined(separator: " ")
-                let stockText = g.weightGrams > 0 ? "剩 \(Int(left))g" : ""
-                let meta = [origin, g.process, stockText]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · ")
+                greenRow(g)
+            }
+        }
+    }
 
-                HStack(spacing: 8) {
+    private func greenRow(_ g: GreenBean) -> some View {
+        let left = store.remaining(ofGreen: g.id)
+        let depleted = g.weightGrams > 0 && left <= 0
+        let thumb = store.image(named: g.labelImageFile)
+        let origin = [g.country, g.region].filter { !$0.isEmpty }.joined(separator: " ")
+        let subLine = [g.variety, g.altitude, g.importer].filter { !$0.isEmpty }.joined(separator: " · ")
+
+        return HStack(alignment: .top, spacing: 13) {
+            NavigationLink(value: NavDest.green(g.id)) {
+                PhotoThumbView(image: thumb,
+                               fallbackText: g.displayTitle,
+                               size: 56,
+                               cornerRadius: Theme.rThumb)
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     NavigationLink(value: NavDest.green(g.id)) {
-                        BeanRow(title: g.displayTitle,
-                                meta: meta,
-                                thumbnail: thumb,
-                                phase: nil,
-                                note: [g.variety, g.importer].filter { !$0.isEmpty }.joined(separator: " · "),
-                                dimmed: depleted)
+                        Text(g.displayTitle)
+                            .font(Theme.text(12.5, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
 
-                    // 极速「烘一炉」快捷入口：不用先点进详情页，对着这支生豆一步开烘
+                    // 克制的文字触发器，点开底部半高轻抽屉烘一炉
                     Button {
                         sheetRoute = .quickRoast(g.id)
                     } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 9.5))
-                            Text("烘")
-                                .font(Theme.text(11.5, weight: .medium))
+                        Text("烘一炉")
+                            .font(Theme.text(11, weight: .medium))
+                            .foregroundStyle(Theme.fg2)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 6) {
+                    if !origin.isEmpty {
+                        Text(origin)
+                        Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
+                    }
+                    if g.weightGrams > 0 {
+                        Button {
+                            sheetRoute = .quickRoast(g.id)
+                        } label: {
+                            HStack(spacing: 0) {
+                                Text("剩 ")
+                                DashedValueLabel(text: "\(Int(left))", showDash: !depleted)
+                                Text("/\(Int(g.weightGrams))克").monospacedDigit()
+                            }
                         }
-                        .foregroundStyle(Theme.bg)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Theme.fg, in: Capsule())
+                        .buttonStyle(.plain)
+                    }
+                    if g.pricePerKg > 0 {
+                        Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
+                        Text("¥\(Int(g.pricePerKg))/kg").monospacedDigit()
+                    }
+                }
+                .font(Theme.text(11.5, weight: .medium))
+                .foregroundStyle(depleted ? Theme.fg3 : Theme.fg2)
+                .lineLimit(1)
+
+                if !subLine.isEmpty {
+                    NavigationLink(value: NavDest.green(g.id)) {
+                        Text(subLine)
+                            .font(Theme.text(11, weight: .medium))
+                            .foregroundStyle(Theme.fg2.opacity(0.85))
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.plain)
                 }
-                .contextMenu {
-                    Button {
-                        sheetRoute = .quickRoast(g.id)
-                    } label: {
-                        Label("烘一炉", systemImage: "flame")
-                    }
-                    Button(role: .destructive) {
-                        store.deleteGreen(g.id)
-                    } label: {
-                        Label("删除生豆", systemImage: "trash")
-                    }
-                }
-                hairline
+            }
+        }
+        .opacity(depleted ? 0.46 : 1)
+        .contextMenu {
+            Button { sheetRoute = .quickRoast(g.id) } label: {
+                Label("烘一炉", systemImage: "flame")
+            }
+            Button(role: .destructive) { store.deleteGreen(g.id) } label: {
+                Label("删除生豆", systemImage: "trash")
             }
         }
     }
 
-    // MARK: 底部操作栏
+    // MARK: 底栏与空态
 
-    private var bottomBar: some View {
-        HStack(spacing: 0) {
-            switch tab {
-            case .roasted:
-                barButton("新建熟豆", "plus") { sheetRoute = .newRoasted }
-                barDivider
-                barButton("拍照录生豆", "doc.viewfinder") { sheetRoute = .scan }
-            case .green:
-                barButton("拍照录生豆", "doc.viewfinder", emphasized: true) { sheetRoute = .scan }
-                barDivider
-                barButton("手动建生豆", "plus") { sheetRoute = .newGreen }
-            }
+    private var bottomActions: [BrewBottomAction] {
+        switch tab {
+        case .roasted:
+            return [
+                BrewBottomAction(title: "新建熟豆", icon: "plus") { sheetRoute = .newRoasted },
+                BrewBottomAction(title: "拍照录生豆") { sheetRoute = .scan },
+            ]
+        case .green:
+            return [
+                BrewBottomAction(title: "拍照录生豆", emphasized: true) { sheetRoute = .scan },
+                BrewBottomAction(title: "手动新建", icon: "plus") { sheetRoute = .newGreen },
+            ]
         }
-        .frame(height: 52)
-        .background(Theme.bg)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.line).frame(height: 0.5)
-        }
-    }
-
-    private func barButton(_ title: String,
-                           _ icon: String,
-                           emphasized: Bool = false,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 12))
-                Text(title).font(Theme.text(12.5, weight: emphasized ? .medium : .regular))
-            }
-            .foregroundStyle(emphasized ? Theme.fg : Theme.fg2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var barDivider: some View {
-        Rectangle().fill(Theme.line2).frame(width: 0.5, height: 15)
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(Theme.line).frame(height: 0.5).padding(.leading, 57)
     }
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: tab == .green ? "leaf" : "cup.and.saucer")
-                .font(.system(size: 24, weight: .light))
-                .foregroundStyle(Theme.fg3)
-            Text(query.isEmpty ? (tab == .green ? "生豆库还是空的" : "还没有熟豆") : "没找到匹配的豆子")
+            Text(query.isEmpty ? (tab == .green ? "生豆库还是空的" : "还没有熟豆记录") : "没有匹配的豆子")
                 .font(Theme.text(13, weight: .medium))
                 .foregroundStyle(Theme.fg2)
             Text(tab == .green
-                 ? "点下方「拍照录生豆」，自动纠偏并由苹果本机 AI 提取信息"
-                 : "去生豆库点一下「烘」，或直接新建一支熟豆生成豆卡")
+                 ? "点下方「拍照录生豆」，扫描贴纸自动入库"
+                 : "去生豆库点「烘一炉」，或直接新建熟豆生成豆卡")
                 .font(Theme.text(11.5))
                 .foregroundStyle(Theme.fg3)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 72)
+        .padding(.top, 96)
     }
 
     // MARK: 辅助
+
+    private func shortPhaseText(_ info: BeanPhaseInfo) -> String {
+        switch info.phase {
+        case .resting:   return "养豆第\(info.dayInPhase)天"
+        case .peak:      return "赏味 · 剩\(info.daysToNext)天"
+        case .declining: return "过赏味\(info.dayInPhase)天"
+        }
+    }
+
+    private func shortDate(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd"
+        return f.string(from: d)
+    }
 
     private func matches(_ fields: String...) -> Bool {
         guard !query.isEmpty else { return true }
         let q = query.lowercased()
         return fields.contains { $0.lowercased().contains(q) }
-    }
-
-    private func count(for tab: Tab) -> Int {
-        switch tab {
-        case .roasted: return store.roasted.count
-        case .green:   return store.greens.count
-        }
     }
 
     @ViewBuilder
@@ -494,23 +680,30 @@ struct LibraryView: View {
                 tab = .roasted
                 navPath.append(.roasted(newID))
             }
+            .presentationDragIndicator(.visible)
         case .newGreen:
             GreenEditor(greenID: nil) { newID in
                 tab = .green
                 navPath.append(.green(newID))
             }
+            .presentationDragIndicator(.visible)
         case .quickRoast(let greenID):
             RoastEditor(batchID: nil, presetGreenID: greenID) { newRoastedID in
                 tab = .roasted
                 navPath = [.roasted(newRoastedID)]
             }
+            .presentationDetents([.medium, .large])
+            .presentationCornerRadius(22)
+            .presentationDragIndicator(.hidden)
         case .scan:
             ScanSheet { newGreenID in
                 tab = .green
                 navPath = [.green(newGreenID)]
             }
+            .presentationDragIndicator(.visible)
         case .settings:
             SettingsSheet()
+                .presentationDragIndicator(.visible)
         }
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 全屏沉浸式卡片预览（纯 SwiftUI，零 WKWebView）。
+/// 全屏沉浸式豆卡预览（方案 A 统一风格：纯文字切换条 + 渐隐细线底栏）。
 struct CardPreviewView: View {
     let spec: CardSpec
     var onStyleChange: ((CardTemplate, CardSize) -> Void)? = nil
@@ -30,16 +30,57 @@ struct CardPreviewView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            sizeBar
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.fg2)
+                            .frame(width: 30, height: 30)
+                            .background(Theme.panel, in: Circle())
+                    }
+                    .buttonStyle(.plain)
 
-            ScaledCardView(spec: activeSpec)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Spacer()
 
-            actionBar
+                    Text(activeSpec.displayTitle)
+                        .font(Theme.text(12.5, weight: .medium))
+                        .foregroundStyle(Theme.fg2)
+                        .lineLimit(1)
+
+                    Spacer()
+                    Color.clear.frame(width: 30, height: 30)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                ScaledCardView(spec: activeSpec)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                styleStrip
+                    .padding(.bottom, 74)
+            }
+
+            BrewBottomActionBar(actions: [
+                BrewBottomAction(title: "存相册", emphasized: true) {
+                    Task { await savePNG() }
+                },
+                BrewBottomAction(title: "分享") {
+                    Task { @MainActor in share() }
+                },
+                BrewBottomAction(title: "打印 PDF") {
+                    Task { @MainActor in printPDF() }
+                },
+                BrewBottomAction(title: "文案") {
+                    UIPasteboard.general.string = activeSpec.caption
+                    show("文案已复制")
+                },
+            ])
+            .disabled(busy)
         }
         .panelBackground()
         .overlay(alignment: .top) {
@@ -64,99 +105,52 @@ struct CardPreviewView: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            SegmentedPicker(items: CardTemplate.allCases,
-                            title: { $0.rawValue },
-                            selection: Binding(
-                                get: { template },
-                                set: { next in
-                                    template = next
-                                    if next == .thermal && !size.isThermal { size = .thermal50x70 }
-                                    else if next != .thermal && size.isThermal { size = .portrait }
-                                    onStyleChange?(template, size)
-                                }
-                            ))
-
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.fg2)
-                    .padding(8)
-                    .background(Theme.panel, in: Circle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
-
-    private var sizeBar: some View {
+    private var styleStrip: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+            HStack(spacing: 14) {
+                ForEach(CardTemplate.allCases) { tpl in
+                    let on = template == tpl
+                    Button {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            template = tpl
+                            if tpl == .thermal && !size.isThermal { size = .thermal50x70 }
+                            else if tpl != .thermal && size.isThermal { size = .portrait }
+                        }
+                        onStyleChange?(template, size)
+                    } label: {
+                        Text(tpl.shortTitle)
+                            .font(Theme.text(12, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                            .padding(.bottom, 3)
+                            .overlay(alignment: .bottom) {
+                                if on { Rectangle().fill(Theme.fg).frame(height: 1.5) }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Rectangle().fill(Theme.line2).frame(width: 1, height: 11)
+
                 ForEach(CardSize.allCases) { sz in
                     let on = size == sz
                     Button {
-                        size = sz
+                        withAnimation(.easeOut(duration: 0.14)) { size = sz }
                         onStyleChange?(template, size)
                     } label: {
-                        Text(sz.rawValue)
+                        Text(sz.shortLabel)
                             .font(Theme.monoSmall)
-                            .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(on ? Theme.fg : Theme.panel2, in: Capsule())
-                            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 0.6))
+                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                            .padding(.bottom, 3)
+                            .overlay(alignment: .bottom) {
+                                if on { Rectangle().fill(Theme.fg).frame(height: 1.5) }
+                            }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 20)
         }
         .scrollIndicators(.hidden)
-    }
-
-    @MainActor
-    private var actionBar: some View {
-        HStack(spacing: 8) {
-            barBtn("存相册", "square.and.arrow.down", primary: true) {
-                Task { await savePNG() }
-            }
-            barBtn("分享", "square.and.arrow.up") {
-                do { shareURL = try CardExporter.writeTempPNG(spec: activeSpec) }
-                catch { errorText = error.localizedDescription }
-            }
-            barBtn("打印 PDF", "printer") {
-                do { try CardExporter.presentAirPrint(spec: activeSpec) }
-                catch { errorText = error.localizedDescription }
-            }
-            barBtn("文案", "doc.on.doc") {
-                UIPasteboard.general.string = activeSpec.caption
-                show("文案已复制")
-            }
-        }
-        .disabled(busy)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.line).frame(height: 0.5)
-        }
-    }
-
-    private func barBtn(_ title: String, _ icon: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 13))
-                Text(title).font(Theme.text(10.5, weight: primary ? .medium : .regular))
-            }
-            .foregroundStyle(primary ? Theme.bg : Theme.fg)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(primary ? Theme.fg : Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(primary ? Color.clear : Theme.line, lineWidth: 0.6))
-        }
-        .buttonStyle(.plain)
     }
 
     @MainActor
@@ -174,6 +168,18 @@ struct CardPreviewView: View {
         } catch {
             errorText = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func share() {
+        do { shareURL = try CardExporter.writeTempPNG(spec: activeSpec) }
+        catch { errorText = error.localizedDescription }
+    }
+
+    @MainActor
+    private func printPDF() {
+        do { try CardExporter.presentAirPrint(spec: activeSpec) }
+        catch { errorText = error.localizedDescription }
     }
 
     private func show(_ text: String) {

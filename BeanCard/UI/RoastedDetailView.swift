@@ -1,23 +1,26 @@
 import SwiftUI
 
-/// 熟豆详情页（卡片优先）：
-/// 点进来第一眼就是实时渲染的纯 SwiftUI 豆卡，直接切换模板/尺寸、存相册、分享给热敏打印机 App、AirPrint 打印；
-/// 下方紧跟 brew-guide 风格的赏味期进度、一键扣减克数与产地档案，点右上角「编辑」再修改字段。
+/// 熟豆详情页（方案 A · 原味手账）：
+/// 单一连续底面、彻底去掉白盒套娃。
+/// 上方直接悬浮实时渲染的纯 SwiftUI 豆卡 + 纯文字模板/尺寸切换条，
+/// 下方用 brew-guide 经典的「左 60pt 灰标签 + 右平铺值」排布状态微环、虚线可点容量、本炉失重与风味，
+/// 底部为渐隐细线文字操作栏（存相册 — 分享 — 打印 — 文案）。
 struct RoastedDetailView: View {
     @Environment(BeanStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
 
     let beanID: UUID
+    var onOpenGreen: ((UUID) -> Void)? = nil
 
     @State private var template: CardTemplate = .paper
     @State private var size: CardSize = .portrait
     @State private var styleInitialized = false
 
+    @State private var showConsumeInline = false
+    @State private var showCustomConsume = false
+    @State private var customConsumeText = ""
     @State private var showEditor = false
     @State private var showFullCard = false
     @State private var showFullPhoto = false
-    @State private var showCustomConsume = false
-    @State private var customConsumeText = ""
     @State private var shareURL: URL?
     @State private var busyExport = false
     @State private var toast: String?
@@ -34,13 +37,11 @@ struct RoastedDetailView: View {
             if let bean {
                 content(bean)
             } else {
-                VStack(spacing: 8) {
-                    Text("这支熟豆已被删除")
-                        .font(Theme.text(13))
-                        .foregroundStyle(Theme.fg3)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .panelBackground()
+                Text("这支熟豆已被删除")
+                    .font(Theme.text(12.5))
+                    .foregroundStyle(Theme.fg3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .panelBackground()
             }
         }
         .navigationTitle(bean?.displayTitle ?? "熟豆")
@@ -49,8 +50,8 @@ struct RoastedDetailView: View {
             if bean != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("编辑") { showEditor = true }
-                        .font(Theme.text(13, weight: .medium))
-                        .foregroundStyle(Theme.fg)
+                        .font(Theme.text(12.5, weight: .medium))
+                        .foregroundStyle(Theme.fg2)
                 }
             }
         }
@@ -69,6 +70,7 @@ struct RoastedDetailView: View {
         .sheet(isPresented: $showEditor) {
             RoastedEditor(beanID: beanID)
                 .presentationBackground(Theme.bg)
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showFullCard) {
             if let bean {
@@ -117,309 +119,352 @@ struct RoastedDetailView: View {
 
     private func content(_ bean: RoastedBean) -> some View {
         let spec = currentSpec(for: bean)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // 1) 实时豆卡画布（点一下可全屏看）
-                VStack(spacing: 12) {
-                    Button {
-                        showFullCard = true
-                    } label: {
-                        ScaledCardView(spec: spec)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: stageHeight)
+        let info = store.phase(of: bean)
+        let linkedGreen = store.green(bean.greenID)
+        let batch = store.roastBatch(forRoasted: bean.id)
+
+        return ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 1) 无框实时豆卡展台
+                    VStack(spacing: 14) {
+                        Button { showFullCard = true } label: {
+                            ScaledCardView(spec: spec)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: stageHeight)
+                        }
+                        .buttonStyle(.plain)
+
+                        // 纯文字模板与尺寸切换条（零灰框盒子）
+                        styleTextStrip
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 10)
+                    .padding(.bottom, 18)
 
-                    // 模板切换
-                    SegmentedPicker(items: CardTemplate.allCases,
-                                    title: { $0.rawValue },
-                                    selection: Binding(
-                                        get: { template },
-                                        set: { next in
-                                            var nextSize = size
-                                            // 切到热敏豆签时，自动贴合到 50×70mm 贴纸比例；切回电子卡时恢复 3:4
-                                            if next == .thermal && !size.isThermal {
-                                                nextSize = .thermal50x70
-                                            } else if next != .thermal && size.isThermal {
-                                                nextSize = .portrait
+                    Rectangle().fill(Theme.line).frame(height: 0.6)
+
+                    // 2) brew-guide 左 60pt 标签平铺区
+                    VStack(alignment: .leading, spacing: 14) {
+                        // 状态（配 1em 赏味微环）
+                        BrewKVRow(label: "状态") {
+                            HStack(spacing: 6) {
+                                FlavorStatusRing(info: info, isFinished: bean.isFinished)
+                                Text(bean.isFinished ? "已喝完" : "\(info.phase.label) · \(info.hint)")
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                                Spacer()
+                                Text("烘后第 \(info.daysSinceRoast) 天")
+                                    .font(Theme.monoSmall)
+                                    .foregroundStyle(Theme.fg3)
+                            }
+                        }
+
+                        // 容量与快捷扣减（点虚线克数展开原位快捷芯片）
+                        BrewKVRow(label: "容量") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 10) {
+                                    if bean.weightGrams > 0 {
+                                        Button {
+                                            withAnimation(.easeOut(duration: 0.16)) {
+                                                showConsumeInline.toggle()
                                             }
-                                            applyStyle(template: next, size: nextSize)
+                                        } label: {
+                                            HStack(spacing: 0) {
+                                                DashedValueLabel(text: "\(Int(bean.remainingGrams))",
+                                                                 showDash: !bean.isFinished)
+                                                Text(" / \(Int(bean.weightGrams))g")
+                                                    .monospacedDigit()
+                                            }
+                                            .font(Theme.text(12.5, weight: .medium))
+                                            .foregroundStyle(Theme.fg)
                                         }
-                                    ))
+                                        .buttonStyle(.plain)
+                                    } else {
+                                        Text("未记录净重")
+                                            .font(Theme.text(12.5))
+                                            .foregroundStyle(Theme.fg3)
+                                    }
 
-                    // 尺寸胶囊（电子比例 + 热敏毫米尺寸）
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            ForEach(CardSize.allCases) { sz in
-                                let on = size == sz
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.16)) {
+                                            showConsumeInline.toggle()
+                                        }
+                                    } label: {
+                                        Text(showConsumeInline ? "收起" : (bean.isFinished ? "恢复" : "点数字扣减"))
+                                            .font(Theme.text(11))
+                                            .foregroundStyle(Theme.fg3)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                if showConsumeInline {
+                                    inlineConsumeBar(for: bean)
+                                        .transition(.opacity.combined(with: .move(edge: .top)))
+                                }
+                            }
+                        }
+
+                        // 本炉数据与母本生豆溯源
+                        if let batch {
+                            BrewKVRow(label: "本炉") {
+                                let loss = batch.lossRate.map { String(format: "失重 %.1f%%", $0 * 100) } ?? ""
+                                let cost = batch.costPerKgRoasted.map { "¥\(Int($0))/kg" } ?? ""
+                                let text = ["\(Int(batch.inputGrams))g → \(Int(batch.outputGrams))g", loss, cost]
+                                    .filter { !$0.isEmpty }
+                                    .joined(separator: " · ")
+                                Text(text)
+                                    .font(Theme.text(12.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(Theme.fg)
+                            }
+                        }
+
+                        if let linkedGreen {
+                            BrewKVRow(label: "生豆") {
                                 Button {
-                                    applyStyle(template: template, size: sz)
+                                    onOpenGreen?(linkedGreen.id)
                                 } label: {
                                     HStack(spacing: 4) {
-                                        if sz.isThermal {
-                                            Image(systemName: "printer")
-                                                .font(.system(size: 9))
-                                        }
-                                        Text(sz.rawValue)
-                                            .font(Theme.monoSmall)
+                                        Text("\(linkedGreen.displayTitle) · 剩 \(Int(store.remaining(ofGreen: linkedGreen.id)))g")
+                                            .font(Theme.text(12.5, weight: .medium))
+                                            .foregroundStyle(Theme.fg)
+                                            .lineLimit(1)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9.5))
+                                            .foregroundStyle(Theme.fg3)
                                     }
-                                    .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(on ? Theme.fg : Theme.panel2, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 0.6))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        // 产地 & 规格
+                        let origin = bean.originLine.isEmpty ? (linkedGreen?.originLine ?? "") : bean.originLine
+                        if !origin.isEmpty {
+                            BrewKVRow(label: "产地") {
+                                Text(origin)
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                            }
+                        }
+
+                        let specs = [
+                            bean.process.isEmpty ? (linkedGreen?.process ?? "") : bean.process,
+                            bean.variety.isEmpty ? (linkedGreen?.variety ?? "") : bean.variety,
+                            bean.altitude.isEmpty ? (linkedGreen?.altitude ?? "") : bean.altitude,
+                        ].filter { !$0.isEmpty }
+                        if !specs.isEmpty {
+                            BrewKVRow(label: "规格") {
+                                Text(specs.joined(separator: " · "))
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                            }
+                        }
+
+                        if bean.score > 0 {
+                            BrewKVRow(label: "评分") {
+                                Text("SCA \(String(format: "%.1f", bean.score))")
+                                    .font(Theme.mono)
+                                    .foregroundStyle(Theme.fg)
+                            }
+                        }
+
+                        // 风味标签（brew-guide 小灰块）
+                        if !bean.flavors.isEmpty {
+                            BrewKVRow(label: "风味") {
+                                FlowLayout(spacing: 6) {
+                                    ForEach(bean.flavors, id: \.self) { f in
+                                        Text(f)
+                                            .font(Theme.text(11.5, weight: .medium))
+                                            .foregroundStyle(Theme.fg2)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3.5)
+                                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 4))
+                                    }
+                                }
+                            }
+                        }
+
+                        if !bean.notes.isEmpty {
+                            BrewKVRow(label: "备注") {
+                                Text(bean.notes)
+                                    .font(Theme.text(12.5))
+                                    .foregroundStyle(Theme.fg2)
+                                    .lineSpacing(3)
+                            }
+                        }
+
+                        if let img = store.image(named: store.effectivePhotoFile(for: bean)) {
+                            BrewKVRow(label: "照片") {
+                                Button { showFullPhoto = true } label: {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 84, height: 84)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.rThumb))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.rThumb).strokeBorder(Theme.line, lineWidth: 0.6))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
-                    .scrollIndicators(.hidden)
-
-                    // 四连导出动作条
-                    exportBar(spec)
+                    .padding(.top, 16)
                 }
-
-                // 2) 赏味期 + 剩余克数消耗（brew-guide 节奏）
-                consumptionCard(bean)
-
-                // 3) 详细信息摘要与来源关联
-                infoCard(bean)
-
-                // 4) 配图（若有）
-                if let img = store.image(named: store.effectivePhotoFile(for: bean)) {
-                    photoSection(img, inherited: bean.photoFile == nil)
-                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 96)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 36)
+            .scrollIndicators(.hidden)
+
+            // 渐隐细线文字底栏
+            BrewBottomActionBar(actions: exportBottomActions(for: spec))
+                .disabled(busyExport)
         }
-        .scrollIndicators(.hidden)
         .panelBackground()
     }
 
     private var stageHeight: CGFloat {
         switch size {
-        case .square:       return 310
-        case .story:        return 390
-        case .portrait:     return 360
-        case .thermal50x70: return 330
-        case .thermal40x60: return 340
+        case .square:       return 280
+        case .story:        return 345
+        case .portrait:     return 315
+        case .thermal50x70: return 295
+        case .thermal40x60: return 305
         }
     }
 
-    // MARK: 导出动作条
+    // MARK: 纯文字模板 & 尺寸条
 
-    @MainActor
-    private func exportBar(_ spec: CardSpec) -> some View {
-        HStack(spacing: 8) {
-            actionPill("存相册", "square.and.arrow.down", primary: true) {
-                Task { await saveToPhotos(spec) }
+    private var styleTextStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 14) {
+                ForEach(CardTemplate.allCases) { tpl in
+                    let on = template == tpl
+                    Button {
+                        var nextSize = size
+                        if tpl == .thermal && !size.isThermal { nextSize = .thermal50x70 }
+                        else if tpl != .thermal && size.isThermal { nextSize = .portrait }
+                        applyStyle(template: tpl, size: nextSize)
+                    } label: {
+                        Text(tpl.shortTitle)
+                            .font(Theme.text(12, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                            .padding(.bottom, 3)
+                            .overlay(alignment: .bottom) {
+                                if on { Rectangle().fill(Theme.fg).frame(height: 1.5) }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Rectangle().fill(Theme.line2).frame(width: 1, height: 11)
+
+                ForEach(CardSize.allCases) { sz in
+                    let on = size == sz
+                    Button {
+                        applyStyle(template: template, size: sz)
+                    } label: {
+                        Text(sz.shortLabel)
+                            .font(Theme.monoSmall)
+                            .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                            .padding(.bottom, 3)
+                            .overlay(alignment: .bottom) {
+                                if on { Rectangle().fill(Theme.fg).frame(height: 1.5) }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            actionPill("分享", "square.and.arrow.up") {
-                sharePNG(spec)
-            }
-            actionPill("打印", "printer") {
-                printPDF(spec)
-            }
-            actionPill("文案", "doc.on.doc") {
-                UIPasteboard.general.string = spec.caption
-                showToast("文案已复制")
-            }
+            .padding(.horizontal, 4)
         }
-        .disabled(busyExport)
+        .scrollIndicators(.hidden)
     }
 
-    private func actionPill(_ title: String,
-                            _ icon: String,
-                            primary: Bool = false,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
-                Text(title)
-                    .font(Theme.text(11, weight: primary ? .medium : .regular))
-            }
-            .foregroundStyle(primary ? Theme.bg : Theme.fg)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(primary ? Theme.fg : Theme.panel2, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(primary ? Color.clear : Theme.line, lineWidth: 0.6))
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: 赏味期 & 快捷扣减
-
-    private func consumptionCard(_ bean: RoastedBean) -> some View {
-        let info = store.phase(of: bean)
-        let brewG = Int(store.settings.defaultBrewGrams)
-        let altG = brewG == 18 ? 15 : 18
-
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 7) {
-                if !bean.isFinished {
-                    Circle()
-                        .fill(Theme.phaseColor(info.phase))
-                        .frame(width: 7, height: 7)
+    private func inlineConsumeBar(for bean: RoastedBean) -> some View {
+        let g1 = Int(store.settings.defaultBrewGrams)
+        let g2 = g1 == 18 ? 15 : 18
+        return FlowLayout(spacing: 6) {
+            if !bean.isFinished && bean.weightGrams > 0 {
+                smallChip("-\(g1)g") {
+                    store.consumeRoasted(bean.id, grams: Double(g1))
+                    showToast("已扣减 \(g1)g")
                 }
-                Text(bean.isFinished ? "已喝完" : "\(info.phase.label) · \(info.hint)")
-                    .font(Theme.text(13, weight: .medium))
-                    .foregroundStyle(Theme.fg)
-                Spacer()
-                Text("烘后第 \(info.daysSinceRoast) 天")
-                    .font(Theme.monoSmall)
-                    .foregroundStyle(Theme.fg3)
-            }
-
-            if bean.weightGrams > 0 {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("剩余库存")
-                            .font(Theme.text(11))
-                            .foregroundStyle(Theme.fg3)
-                        Spacer()
-                        Text("\(Int(bean.remainingGrams))g / \(Int(bean.weightGrams))g")
-                            .font(Theme.mono)
-                            .foregroundStyle(Theme.fg)
-                    }
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.panel3)
-                            Capsule()
-                                .fill(bean.isFinished ? Theme.fg3 : Theme.fg)
-                                .frame(width: g.size.width * CGFloat(bean.remainingRatio))
-                        }
-                    }
-                    .frame(height: 5)
+                smallChip("-\(g2)g") {
+                    store.consumeRoasted(bean.id, grams: Double(g2))
+                    showToast("已扣减 \(g2)g")
+                }
+                smallChip("自定义") {
+                    customConsumeText = ""
+                    showCustomConsume = true
                 }
             }
-
-            HStack(spacing: 7) {
-                if !bean.isFinished && bean.weightGrams > 0 {
-                    quickChip("-\(brewG)g") {
-                        store.consumeRoasted(bean.id, grams: Double(brewG))
-                        showToast("已扣减 \(brewG)g")
-                    }
-                    quickChip("-\(altG)g") {
-                        store.consumeRoasted(bean.id, grams: Double(altG))
-                        showToast("已扣减 \(altG)g")
-                    }
-                    quickChip("自定义") {
-                        customConsumeText = ""
-                        showCustomConsume = true
-                    }
+            if bean.isFinished {
+                smallChip("恢复在喝", emphasized: true) {
+                    store.reopenRoasted(bean.id)
+                    showToast("已恢复在喝")
                 }
-                Spacer(minLength: 0)
-                if bean.isFinished {
-                    quickChip("恢复在喝", emphasized: true) {
-                        store.reopenRoasted(bean.id)
-                        showToast("已恢复在喝")
-                    }
-                } else {
-                    quickChip("标记喝完") {
-                        store.markRoastedFinished(bean.id)
-                        showToast("已标记喝完")
-                    }
+            } else {
+                smallChip("标记喝完", emphasized: true) {
+                    store.markRoastedFinished(bean.id)
+                    showToast("已标记喝完")
                 }
             }
         }
-        .padding(13)
-        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.rCard))
-        .overlay(RoundedRectangle(cornerRadius: Theme.rCard).strokeBorder(Theme.line, lineWidth: 0.6))
     }
 
-    private func quickChip(_ title: String, emphasized: Bool = false, action: @escaping () -> Void) -> some View {
+    private func smallChip(_ title: String, emphasized: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(Theme.monoSmall)
-                .foregroundStyle(emphasized ? Theme.bg : Theme.fg2)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(emphasized ? Theme.fg : Theme.panel3, in: Capsule())
+                .foregroundStyle(emphasized ? Theme.bg : Theme.fg)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(emphasized ? Theme.fg : Theme.panel, in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: 豆子档案摘要
-
-    private func infoCard(_ bean: RoastedBean) -> some View {
-        let linkedGreen = store.green(bean.greenID)
-        let batch = store.roastBatch(forRoasted: bean.id)
-
-        var pairs: [(String, String)] = []
-        let origin = bean.originLine.isEmpty ? (linkedGreen?.originLine ?? "") : bean.originLine
-        if !origin.isEmpty { pairs.append(("产地", origin)) }
-        let proc = bean.process.isEmpty ? (linkedGreen?.process ?? "") : bean.process
-        if !proc.isEmpty { pairs.append(("处理法", proc)) }
-        let vari = bean.variety.isEmpty ? (linkedGreen?.variety ?? "") : bean.variety
-        if !vari.isEmpty { pairs.append(("品种", vari)) }
-        let alt = bean.altitude.isEmpty ? (linkedGreen?.altitude ?? "") : bean.altitude
-        if !alt.isEmpty { pairs.append(("海拔", alt)) }
-        pairs.append(("烘焙", "\(bean.level.rawValue) · \(CardSpec.dayFormatter.string(from: bean.roastDate))"))
-
-        if let batch {
-            let loss = batch.lossRate.map { String(format: "失重 %.1f%%", $0 * 100) } ?? ""
-            let cost = batch.costPerKgRoasted.map { "¥\(Int($0))/kg" } ?? ""
-            let detail = ["\(Int(batch.inputGrams))g → \(Int(batch.outputGrams))g", loss, cost]
-                .filter { !$0.isEmpty }
-                .joined(separator: " · ")
-            pairs.append(("本炉数据", detail))
+    private func exportBottomActions(for spec: CardSpec) -> [BrewBottomAction] {
+        if template == .thermal {
+            return [
+                BrewBottomAction(title: "打印贴纸", emphasized: true) {
+                    Task { @MainActor in printPDF(spec) }
+                },
+                BrewBottomAction(title: "存黑白图") {
+                    Task { await saveToPhotos(spec) }
+                },
+                BrewBottomAction(title: "分享") {
+                    Task { @MainActor in sharePNG(spec) }
+                },
+                BrewBottomAction(title: "文案") {
+                    UIPasteboard.general.string = spec.caption
+                    showToast("文案已复制")
+                },
+            ]
         }
-        if bean.score > 0 {
-            pairs.append(("SCA 评分", String(format: "%.1f", bean.score)))
-        }
-        if !bean.notes.isEmpty {
-            pairs.append(("备注", bean.notes))
-        }
-
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(pairs.enumerated()), id: \.offset) { idx, pair in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(pair.0)
-                        .font(Theme.text(11.5))
-                        .foregroundStyle(Theme.fg3)
-                        .frame(width: 58, alignment: .leading)
-                    Text(pair.1)
-                        .font(Theme.text(12.5))
-                        .foregroundStyle(Theme.fg)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.vertical, 8)
-                if idx < pairs.count - 1 {
-                    Rectangle().fill(Theme.line).frame(height: 0.5)
-                }
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 4)
-        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.rCard))
-        .overlay(RoundedRectangle(cornerRadius: Theme.rCard).strokeBorder(Theme.line, lineWidth: 0.6))
-    }
-
-    private func photoSection(_ img: UIImage, inherited: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(text: inherited ? "关联生豆标签原图" : "熟豆配图", trailing: "轻点查看大图")
-            Button { showFullPhoto = true } label: {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 150)
-                    .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.rCard))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.rCard).strokeBorder(Theme.line, lineWidth: 0.6))
-            }
-            .buttonStyle(.plain)
-        }
+        return [
+            BrewBottomAction(title: "存相册", emphasized: true) {
+                Task { await saveToPhotos(spec) }
+            },
+            BrewBottomAction(title: "分享") {
+                Task { @MainActor in sharePNG(spec) }
+            },
+            BrewBottomAction(title: "打印") {
+                Task { @MainActor in printPDF(spec) }
+            },
+            BrewBottomAction(title: "文案") {
+                UIPasteboard.general.string = spec.caption
+                showToast("文案已复制")
+            },
+        ]
     }
 
     // MARK: 动作
 
     private func applyStyle(template: CardTemplate, size: CardSize) {
-        self.template = template
-        self.size = size
+        withAnimation(.easeOut(duration: 0.14)) {
+            self.template = template
+            self.size = size
+        }
         store.updateRoasted(beanID) {
             $0.preferredTemplate = template
             $0.preferredSize = size
