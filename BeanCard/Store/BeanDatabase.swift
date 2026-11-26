@@ -92,22 +92,29 @@ struct BeanDatabase: Codable, Equatable {
 
     /// 从旧版本（或网页导出的 JSON）读上来之后调用。
     static func decode(from data: Data) throws -> BeanDatabase {
-        // 先尝试原生格式（带 schema 或标准 ISO8601 日期），避免与网页版字段误判
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let db = try? decoder.decode(BeanDatabase.self, from: data),
-           (!db.isEmpty || String(data: data, encoding: .utf8)?.contains("\"schema\"") == true) {
-            return db.migrated()
+        // 1) 原生 JSON 一定带整型 "schema"，先精确命中，避免吞掉网页版 JSON
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           obj["schema"] is Int {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let db = try? decoder.decode(BeanDatabase.self, from: data) {
+                return db.migrated()
+            }
         }
 
-        // 再尝试网页版（v2 三张表 / v1 扁平数组）
+        // 2) 网页版（v2 三张表 / v1 扁平数组）
         if let imported = try? WebImport.database(from: data) {
             return imported.migrated()
         }
 
-        // 空库原生 JSON 兜底
-        if let db = try? decoder.decode(BeanDatabase.self, from: data) {
-            return db.migrated()
+        // 3) 兜底：手工删掉 schema 字段的原生对象
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           (obj["greens"] != nil || obj["roasted"] != nil || obj["roasts"] != nil) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let db = try? decoder.decode(BeanDatabase.self, from: data) {
+                return db.migrated()
+            }
         }
         throw StoreError.unreadable
     }
