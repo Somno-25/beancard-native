@@ -25,6 +25,7 @@ struct ParsedLabel: Equatable {
     var density = ""
     var flavors: [String] = []
     var price: Double?
+    var weightGrams: Double?
     /// 命中了哪些字段，界面上用来显示「识别到 8 项」。
     var hits: [String] = []
     var raw: String = ""

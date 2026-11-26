@@ -2,10 +2,11 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-/// 拍照录入生豆：
-/// 1) 优先用 iOS 系统文档扫描（自动框选生豆标签并做透视纠偏），也支持普通拍照、相册选图与直接粘贴文字；
-/// 2) 纯离线：Vision 读字 + 苹果本机 AI（FoundationModels）归位，失败无感回落规则；
-/// 3) 自动保留标签原图到生豆里，结果字段和风味当场可改，存库后直接跳到新生豆详情。
+/// 双通道生豆录入：
+/// 1) 扫描标签（iOS 文档扫描自动去歪）/ 普通拍照 / 相册选图：
+///    若在设置里开启了自带 Key 云端 VLM，直接看图出 JSON；否则自动走离线（苹果本机 AI / Vision + 规则）；
+/// 2) 零 Key 旁路：一键复制生豆识别提示词 → 发给豆包/千问/视觉智能 → 粘回 JSON 秒级入库；
+/// 3) 拍照原图自动存盘并附在生豆里，结果字段和风味当场可改。
 struct ScanSheet: View {
     @Environment(BeanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -22,9 +23,11 @@ struct ScanSheet: View {
     @State private var engineLabel = ""
     @State private var engineNote: String?
     @State private var errorText: String?
+    @State private var toast: String?
 
     @State private var showDocScanner = false
     @State private var showCamera = false
+    @State private var showSettings = false
 
     @State private var useFields: Set<String> = []
     @State private var draft: [String: String] = [:]
@@ -47,6 +50,20 @@ struct ScanSheet: View {
         ("moisture", "含水率", { $0.moisture }),
         ("density", "密度", { $0.density }),
     ]
+
+    private var isCloudReady: Bool {
+        store.settings.visionAI.isConfigured && !KeychainSecret.loadVisionAPIKey().isEmpty
+    }
+
+    private var activeEngineSubtitle: String {
+        if isCloudReady {
+            return "当前引擎：云端视觉 AI（\(store.settings.visionAI.model)）"
+        }
+        if AIStatusProbe.current().isReady {
+            return "当前引擎：离线 Vision + 苹果本机 AI"
+        }
+        return "当前引擎：离线 Vision + 规则（点右上角可配云端 AI）"
+    }
 
     var body: some View {
         NavigationStack {
@@ -92,11 +109,35 @@ struct ScanSheet: View {
                     if image != nil || parsed != nil {
                         Button("重拍") { reset() }
                             .foregroundStyle(Theme.fg2)
+                    } else {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.fg2)
+                        }
                     }
+                }
+            }
+            .overlay(alignment: .top) {
+                if let toast {
+                    Text(toast)
+                        .font(Theme.text(12, weight: .medium))
+                        .foregroundStyle(Theme.bg)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Theme.fg, in: Capsule())
+                        .padding(.top, 12)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .onChange(of: pickerItem) { _, item in
                 Task { await loadPickedPhoto(item) }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsSheet()
+                    .presentationBackground(Theme.bg)
             }
             .fullScreenCover(isPresented: $showDocScanner) {
                 DocumentScannerView(
@@ -140,14 +181,14 @@ struct ScanSheet: View {
                 Text("扫描生豆袋标签")
                     .font(Theme.text(15, weight: .semibold))
                     .foregroundStyle(Theme.fg)
-                Text("优先走文档扫描自动框选纠偏；离线调用系统 Vision + 苹果本机 AI 提取，原图自动存进生豆。")
+                Text("文档扫描会自动框选标签并去歪；原图自动存进生豆。")
                     .font(Theme.text(11.5))
                     .foregroundStyle(Theme.fg3)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
             }
-            .padding(.top, 28)
-            .padding(.bottom, 6)
+            .padding(.top, 24)
+            .padding(.bottom, 4)
 
             // 主推：自动框选纠偏文档扫描
             Button {
@@ -163,9 +204,10 @@ struct ScanSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("文档扫描标签（推荐 · 自动去歪裁剪）")
                             .font(Theme.text(13, weight: .semibold))
-                        Text("引擎：\(AIStatusProbe.current().isReady ? "Vision + 苹果本机 AI 就绪" : AIStatusProbe.current().title)")
+                        Text(activeEngineSubtitle)
                             .font(Theme.text(10.5))
-                            .opacity(0.75)
+                            .opacity(0.78)
+                            .lineLimit(1)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.system(size: 11))
@@ -192,42 +234,101 @@ struct ScanSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line, lineWidth: 0.6))
                 }
 
-                secondaryCard("粘贴文字", "doc.on.clipboard") {
-                    withAnimation { showPasteBox.toggle() }
+                secondaryCard("AI JSON / 文字", "sparkles") {
+                    withAnimation(.easeOut(duration: 0.16)) { showPasteBox.toggle() }
                 }
+            }
+
+            // 零 Key 旁路（照搬 brew-guide：一键复制提示词 → 去豆包/千问识图 → 粘回 JSON 秒入库）
+            zeroKeyCard
+        }
+    }
+
+    private var zeroKeyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("零 Key 旁路 · 外部 AI / 文本导入")
+                    .font(Theme.text(12, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                Spacer()
+                Text("免费")
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.fg3)
+            }
+
+            Text("不想配 API Key？复制提示词发给豆包、千问 App 或系统视觉智能识图，再点「从剪贴板导入」即可。")
+                .font(Theme.text(11))
+                .foregroundStyle(Theme.fg3)
+
+            HStack(spacing: 8) {
+                Button {
+                    UIPasteboard.general.string = CloudVisionExtractor.copyableUserPrompt
+                    showToast("提示词已复制，去豆包/千问识图后粘回 JSON")
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.on.doc").font(.system(size: 11))
+                        Text("复制识图提示词").font(Theme.text(12, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.fg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if clip.isEmpty {
+                        showToast("剪贴板里还没有文字")
+                    } else {
+                        pasteInput = clip
+                        showPasteBox = true
+                        Task { await recognizeText(clip) }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clipboard").font(.system(size: 11))
+                        Text("从剪贴板导入").font(Theme.text(12, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.bg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(Theme.fg, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
             }
 
             if showPasteBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("把生豆商的商品文案粘在这里，交给本机 AI 拆成字段：")
-                        .font(Theme.text(11))
-                        .foregroundStyle(Theme.fg3)
                     TextField("", text: $pasteInput,
-                              prompt: Text("粘贴生豆介绍文字…").foregroundStyle(Theme.fg3.opacity(0.6)),
+                              prompt: Text("粘贴 AI 返回的 JSON，或直接粘贴生豆商商品介绍…").foregroundStyle(Theme.fg3.opacity(0.6)),
                               axis: .vertical)
-                        .font(Theme.text(12.5))
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Theme.fg)
                         .lineLimit(4...8)
                         .padding(10)
-                        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line, lineWidth: 0.6))
+                        .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
 
                     Button {
                         Task { await recognizeText(pasteInput) }
                     } label: {
-                        Text("识别这段文字")
+                        Text("解析这段内容")
                             .font(Theme.text(12.5, weight: .medium))
                             .foregroundStyle(Theme.bg)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 9)
                             .background(Theme.fg, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .disabled(pasteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.top, 6)
             }
         }
+        .padding(13)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.rCard))
+        .overlay(RoundedRectangle(cornerRadius: Theme.rCard).strokeBorder(Theme.line, lineWidth: 0.6))
+        .padding(.top, 2)
     }
 
     private func secondaryCard(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -248,7 +349,9 @@ struct ScanSheet: View {
     private var scanningState: some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small).tint(Theme.fg)
-            Text(AIStatusProbe.current().isReady ? "正在读图并由苹果本机 AI 归位字段…" : "正在识别标签文字…")
+            Text(isCloudReady
+                 ? "正在发往 \(store.settings.visionAI.model) 识别标签…"
+                 : (AIStatusProbe.current().isReady ? "正在读图并由苹果本机 AI 归位字段…" : "正在离线识别标签文字…"))
                 .font(Theme.text(12.5))
                 .foregroundStyle(Theme.fg2)
         }
@@ -352,7 +455,7 @@ struct ScanSheet: View {
                 .padding(.top, 6)
                 .textSelection(.enabled)
         } label: {
-            Text("查看原始 OCR 文字")
+            Text("查看原始返回 / OCR 文字")
                 .font(Theme.text(11.5))
                 .foregroundStyle(Theme.fg3)
         }
@@ -392,7 +495,11 @@ struct ScanSheet: View {
         engineNote = nil
         defer { busy = false }
 
-        let result = await LabelExtractor.shared.extract(image: img)
+        let result = await LabelExtractor.shared.extract(
+            image: img,
+            cloudConfig: store.settings.visionAI,
+            apiKey: KeychainSecret.loadVisionAPIKey()
+        )
         applyResult(result)
     }
 
@@ -402,7 +509,11 @@ struct ScanSheet: View {
         engineNote = nil
         defer { busy = false }
 
-        let result = await LabelExtractor.shared.extract(text: text)
+        let result = await LabelExtractor.shared.extract(
+            text: text,
+            cloudConfig: store.settings.visionAI,
+            apiKey: KeychainSecret.loadVisionAPIKey()
+        )
         applyResult(result)
     }
 
@@ -412,7 +523,7 @@ struct ScanSheet: View {
         rawText = result.parsed.raw
         let p = result.parsed
         guard p.hitCount > 0 || !rawText.isEmpty else {
-            errorText = "照片里没读到清晰文字。尽量贴近标签、避开反光再试一次。"
+            errorText = result.note ?? "照片里没读到清晰文字。尽量贴近标签、避开反光再试一次。"
             return
         }
         parsed = p
@@ -422,6 +533,7 @@ struct ScanSheet: View {
         useFields = Set(Self.fields.map(\.key).filter { !(d[$0] ?? "").isEmpty })
         draftFlavors = p.flavors
         if let price = p.price, price > 0 { pricePerKg = price }
+        if let weight = p.weightGrams, weight > 0 { weightGrams = weight }
     }
 
     private func createGreen() {
@@ -446,6 +558,7 @@ struct ScanSheet: View {
         chosen.density = v("density")
         chosen.flavors = Array(draftFlavors.prefix(Flavor.maxOnCard))
         if pricePerKg > 0 { chosen.price = pricePerKg }
+        if weightGrams > 0 { chosen.weightGrams = weightGrams }
 
         var bean = GreenBean()
         LabelScanner.apply(chosen, to: &bean)
@@ -453,7 +566,6 @@ struct ScanSheet: View {
         if pricePerKg > 0 { bean.pricePerKg = pricePerKg }
         bean.source = .ocr
 
-        // 把扫描到的原图自动存盘并关联进生豆
         if let img = image, let savedName = store.savePhoto(img) {
             bean.labelImageFile = savedName
         }
@@ -462,6 +574,14 @@ struct ScanSheet: View {
         dismiss()
         if let onCreated {
             DispatchQueue.main.async { onCreated(created.id) }
+        }
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation(.easeOut(duration: 0.15)) { toast = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            withAnimation(.easeIn(duration: 0.2)) { toast = nil }
         }
     }
 }

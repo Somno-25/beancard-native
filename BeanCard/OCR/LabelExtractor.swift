@@ -5,13 +5,15 @@ import UIKit
 struct LabelDraft {
     var parsed: ParsedLabel
     var engine: Engine
-    /// 如果 AI 回落到了规则，记录简短原因方便排查。
+    /// 如果主通道未命中或降级到离线规则，记录简短原因方便排查。
     var note: String? = nil
 
     enum Engine: String {
-        case rule = "规则解析"
-        case aiText = "苹果本机 AI"
-        case aiVision = "苹果本机 AI 读图"
+        case cloudVLM   = "云端视觉 AI"
+        case pastedJSON = "AI JSON 导入"
+        case aiVision   = "苹果本机 AI 读图"
+        case aiText     = "苹果本机 AI"
+        case rule       = "本地规则"
     }
 }
 
@@ -28,7 +30,7 @@ enum AIStatus: Equatable {
         switch self {
         case .ready: return "可用（Foundation Models）"
         case .needNewerOS: return "系统版本不够（需 iOS 26+）"
-        case .deviceNotEligible: return "当前设备不支持"
+        case .deviceNotEligible: return "国行/地区暂未向第三方 App 开放"
         case .notEnabled: return "Apple Intelligence 未开启"
         case .modelNotReady: return "端侧模型仍在准备中"
         case .notBuiltIn: return "当前包不含 AI（编译 SDK 太旧）"
@@ -43,7 +45,7 @@ protocol LabelExtracting {
     func extract(image: UIImage) async -> LabelDraft?
 }
 
-// MARK: - 规则（永远兜底）
+// MARK: - 规则（永远离线兜底）
 
 struct RuleExtractor: LabelExtracting {
     func extract(text: String) async -> LabelDraft? {
@@ -57,14 +59,36 @@ struct RuleExtractor: LabelExtracting {
     }
 }
 
-/// 识别统一入口：Vision 读字 → 优先交给苹果本机 AI 归位 → 不可用/异常则无感回落规则。
+/// 双通道统一识别入口：
+/// - 通道 1（若开启且配了 Key）：云端视觉大模型直连（纠偏图 → 结构化 JSON，支持豆包 / 千问 / 自定义 OpenAI 兼容）；
+/// - 通道 2（零 Key 旁路）：直接粘贴任意外部 AI 输出的 JSON 秒级入库；
+/// - 通道 3（离线自动兜底）：苹果本机 FoundationModels（若系统已放开）→ Vision OCR + 本地规则。
 struct LabelExtractor {
     static let shared = LabelExtractor()
 
     var rule = RuleExtractor()
 
-    func extract(image: UIImage) async -> LabelDraft {
+    func extract(image: UIImage,
+                 cloudConfig: VisionAIConfig = VisionAIConfig(),
+                 apiKey: String = "") async -> LabelDraft {
         CrashLog.mark("ocr:image")
+        var cloudFailureNote: String? = nil
+
+        // 1) 若用户启用了自带 Key 的云端视觉大模型，优先走云端直接看图出 JSON
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cloudConfig.isConfigured && !trimmedKey.isEmpty {
+            do {
+                let parsed = try await CloudVisionExtractor.extract(image: image,
+                                                                    config: cloudConfig,
+                                                                    apiKey: trimmedKey)
+                return LabelDraft(parsed: parsed, engine: .cloudVLM)
+            } catch {
+                CrashLog.mark("cloud-vlm:fail \(error.localizedDescription)")
+                cloudFailureNote = "云端识别失败（\(error.localizedDescription)），已退回离线识别"
+            }
+        }
+
+        // 2) 离线通道：Vision 读字 + 苹果本机 AI（若系统放开）→ 规则兜底
         let visionText = (try? await VisionOCR.recognize(image)) ?? ""
 
         #if canImport(FoundationModels)
@@ -84,46 +108,79 @@ struct LabelExtractor {
                         return draft
                     }
                     let fallback = LabelParser.parse(visionText)
-                    return LabelDraft(parsed: fallback, engine: .rule, note: result.reason)
+                    return LabelDraft(parsed: fallback, engine: .rule, note: cloudFailureNote ?? result.reason)
                 }
             } else if !visionText.isEmpty {
                 let fallback = LabelParser.parse(visionText)
-                return LabelDraft(parsed: fallback, engine: .rule, note: st.title)
+                return LabelDraft(parsed: fallback, engine: .rule, note: cloudFailureNote)
             }
         }
         #endif
 
         guard !visionText.isEmpty else {
-            return LabelDraft(parsed: ParsedLabel(), engine: .rule, note: "未识别到清晰文字")
+            return LabelDraft(parsed: ParsedLabel(),
+                              engine: .rule,
+                              note: cloudFailureNote ?? "未识别到清晰文字")
         }
-        return LabelDraft(parsed: LabelParser.parse(visionText), engine: .rule)
+        return LabelDraft(parsed: LabelParser.parse(visionText),
+                          engine: .rule,
+                          note: cloudFailureNote)
     }
 
     /// 兼容旧签名（直接传 JPEG Data）。
-    func extract(image data: Data) async -> LabelDraft {
+    func extract(image data: Data,
+                 cloudConfig: VisionAIConfig = VisionAIConfig(),
+                 apiKey: String = "") async -> LabelDraft {
         guard let ui = UIImage(data: data) else {
             return LabelDraft(parsed: ParsedLabel(), engine: .rule, note: "图片无法读取")
         }
-        return await extract(image: ui)
+        return await extract(image: ui, cloudConfig: cloudConfig, apiKey: apiKey)
     }
 
-    /// 手动粘贴一段文字（例如淘宝/微信生豆商介绍）时走这条。
-    func extract(text: String) async -> LabelDraft {
+    /// 粘贴内容入口：先秒判是不是外部 AI 生成的 JSON（零 Key 旁路），再走云端模型 / 本机 AI / 本地规则。
+    func extract(text: String,
+                 cloudConfig: VisionAIConfig = VisionAIConfig(),
+                 apiKey: String = "") async -> LabelDraft {
         CrashLog.mark("ocr:text")
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return LabelDraft(parsed: ParsedLabel(), engine: .rule) }
 
+        // 1) 零 Key 旁路：如果是外部豆包/千问/ChatGPT 复制回来的 JSON，直接清洗入库（零网络请求）
+        if let fromJSON = CloudVisionExtractor.parseJSON(trimmed) {
+            return LabelDraft(parsed: fromJSON, engine: .pastedJSON)
+        }
+
+        // 2) 如果配置了云端模型，把生豆商介绍文案交给云端拆字段
+        var cloudFailureNote: String? = nil
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cloudConfig.isConfigured && !trimmedKey.isEmpty {
+            do {
+                let parsed = try await CloudVisionExtractor.extract(text: trimmed,
+                                                                    config: cloudConfig,
+                                                                    apiKey: trimmedKey)
+                return LabelDraft(parsed: parsed, engine: .cloudVLM)
+            } catch {
+                cloudFailureNote = "云端拆分失败（\(error.localizedDescription)），已退回本地规则"
+            }
+        }
+
+        // 3) 苹果本机 AI（若可用）
         #if canImport(FoundationModels)
         if #available(iOS 26, *) {
             let ai = FoundationModelExtractor()
             if ai.status().isReady {
                 let result = await ai.extract(text: trimmed)
                 if let draft = result.draft { return draft }
-                return LabelDraft(parsed: LabelParser.parse(trimmed), engine: .rule, note: result.reason)
+                return LabelDraft(parsed: LabelParser.parse(trimmed),
+                                  engine: .rule,
+                                  note: cloudFailureNote ?? result.reason)
             }
         }
         #endif
-        return LabelDraft(parsed: LabelParser.parse(trimmed), engine: .rule)
+
+        return LabelDraft(parsed: LabelParser.parse(trimmed),
+                          engine: .rule,
+                          note: cloudFailureNote)
     }
 }
 
@@ -144,7 +201,7 @@ enum AIStatusProbe {
             #if BEANCARD_AI_IMAGE
             return "已编入 FoundationModels + iOS 27 读图"
             #else
-            return "已编入 FoundationModels（Vision + 本机 AI 归位）"
+            return "已编入 FoundationModels（国行开放后自动生效）"
             #endif
         #else
         return "仅规则模式（未使用 Xcode 26+ SDK 编译）"
@@ -234,7 +291,6 @@ extension LabelFields {
             p.hits.append("风味")
         }
 
-        // 如果规则在原文里精确抓到了人民币价格，顺手带过来
         if let price = ruleFallback?.price {
             p.price = price
         }

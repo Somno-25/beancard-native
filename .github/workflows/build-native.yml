@@ -115,10 +115,8 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.3.0）：
-              - 彻底移除 WKWebView，100% 纯 SwiftUI 渲染三套精品克制豆卡（纸感豆卡 / 深色档案 / 纯黑白热敏豆签）
-              - 支持 3:4、1:1、9:16 电子卡及 50×70mm、40×60mm 热敏贴纸，支持存相册、系统分享与 AirPrint 精确毫米 PDF 打印
-              - 顶部简化为「熟豆 / 生豆」双视图，跟随系统浅色/深色主题，详情页浏览与操作优先
-              - 生豆一键「烘一炉」自动扣库存直跳新熟豆卡；熟豆支持赏味期与一键扣减克数/标记喝完
-              - 接入系统文档扫描自动纠偏、原图留存、修复 OCR EXIF 旋转问题并编译接入苹果本机 AI
-              - 支持自定义风味词、个人烘焙署名及含照片的完整归档备份
+            - 核心更新（v0.3.1）：
+              - 借鉴 brew-guide 实现**双通道识图**：设置页可开启「自带 Key 直连云端视觉大模型」（内置七牛 AI / 火山方舟豆包 / 阿里云百炼 / 自定义 OpenAI 兼容预设 + 连接测试，Key 仅存 iOS Keychain 绝不随备份外泄）
+              - 扫描页新增**零 Key 旁路**：一键复制生豆识别提示词发给豆包/千问/系统视觉智能，再一键「从剪贴板导入」JSON 秒建档
+              - 保留纯离线 Vision OCR + 规则兜底与苹果 FoundationModels 探针（修正国行 CH/A 暂未对第三方开放的提示文案）
+              - 纯 SwiftUI 三套克制豆卡与热敏豆签、brew-guide 浅深双主题与一键烘一炉流程

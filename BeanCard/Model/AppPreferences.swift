@@ -17,7 +17,109 @@ enum AppTheme: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 个人偏好设置：随数据库一起本地落盘，导出备份时一并带走。
+/// 常用国内直连视觉大模型服务商预设（均为 OpenAI 兼容 `/chat/completions` 协议）。
+enum VisionProviderPreset: String, Codable, CaseIterable, Identifiable {
+    case qiniu     = "七牛 AI"
+    case ark       = "火山方舟"
+    case dashscope = "阿里云百炼"
+    case custom    = "自定义"
+
+    var id: String { rawValue }
+
+    var defaultBaseURL: String {
+        switch self {
+        case .qiniu:     return "https://api.qnaigc.com/v1"
+        case .ark:       return "https://ark.cn-beijing.volces.com/api/v3"
+        case .dashscope: return "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        case .custom:    return ""
+        }
+    }
+
+    var defaultModel: String {
+        switch self {
+        case .qiniu:     return "doubao-seed-2.0-mini"
+        case .ark:       return "doubao-seed-2.0-mini"
+        case .dashscope: return "qwen-vl-plus"
+        case .custom:    return ""
+        }
+    }
+
+    /// 豆包系支持传 `thinking: { type: "disabled" }` 提速省钱；其他服务商默认关闭该扩展参数避免 400。
+    var defaultDisableThinking: Bool {
+        switch self {
+        case .qiniu, .ark: return true
+        case .dashscope, .custom: return false
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .qiniu:
+            return "brew-guide 同款网关与默认模型（doubao-seed-2.0-mini），国内直连，单张约 0.1–0.3 分钱。"
+        case .ark:
+            return "火山方舟直连豆包视觉模型；如使用自定义推理接入点，把模型名改成 ep-xxxx 即可。"
+        case .dashscope:
+            return "阿里云百炼通义千问视觉（如 qwen-vl-plus / qwen2.5-vl-72b-instruct），国内直连。"
+        case .custom:
+            return "任意兼容 OpenAI /v1/chat/completions 多模态图片输入的接口地址与模型名。"
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
+        self = VisionProviderPreset(rawValue: raw) ?? .qiniu
+    }
+}
+
+/// 云端视觉识别配置（不含 API Key——Key 单独存在 iOS Keychain 中，绝不写入 JSON 备份）。
+struct VisionAIConfig: Codable, Equatable {
+    var enabled: Bool = false
+    var preset: VisionProviderPreset = .qiniu
+    var apiBaseUrl: String = VisionProviderPreset.qiniu.defaultBaseURL
+    var model: String = VisionProviderPreset.qiniu.defaultModel
+    var disableThinking: Bool = true
+
+    init(enabled: Bool = false,
+         preset: VisionProviderPreset = .qiniu,
+         apiBaseUrl: String = VisionProviderPreset.qiniu.defaultBaseURL,
+         model: String = VisionProviderPreset.qiniu.defaultModel,
+         disableThinking: Bool = true) {
+        self.enabled = enabled
+        self.preset = preset
+        self.apiBaseUrl = apiBaseUrl
+        self.model = model
+        self.disableThinking = disableThinking
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, preset, apiBaseUrl, model, disableThinking
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        preset = (try? c.decodeIfPresent(VisionProviderPreset.self, forKey: .preset)) ?? .qiniu
+        apiBaseUrl = (try? c.decodeIfPresent(String.self, forKey: .apiBaseUrl)) ?? preset.defaultBaseURL
+        model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? preset.defaultModel
+        disableThinking = (try? c.decodeIfPresent(Bool.self, forKey: .disableThinking)) ?? preset.defaultDisableThinking
+    }
+
+    mutating func applyPreset(_ next: VisionProviderPreset) {
+        preset = next
+        if next != .custom {
+            apiBaseUrl = next.defaultBaseURL
+            model = next.defaultModel
+        }
+        disableThinking = next.defaultDisableThinking
+    }
+
+    var isConfigured: Bool {
+        enabled && !apiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// 个人偏好设置：随数据库一起本地落盘，导出备份时一并带走（不含 Keychain 里的 API Key）。
 struct AppSettings: Codable, Equatable {
     var theme: AppTheme = .system
     /// 个人烘焙署名（印在豆卡和热敏豆签上，留空则不显示）。
@@ -27,21 +129,25 @@ struct AppSettings: Codable, Equatable {
     var defaultSize: CardSize = .portrait
     /// 熟豆详情页一键扣减的默认单次手冲克数。
     var defaultBrewGrams: Double = 15
+    /// 可选云端视觉模型配置（照搬 brew-guide 自带 Key 直连通道）。
+    var visionAI: VisionAIConfig = VisionAIConfig()
 
     init(theme: AppTheme = .system,
          roasterSignature: String = "",
          defaultTemplate: CardTemplate = .paper,
          defaultSize: CardSize = .portrait,
-         defaultBrewGrams: Double = 15) {
+         defaultBrewGrams: Double = 15,
+         visionAI: VisionAIConfig = VisionAIConfig()) {
         self.theme = theme
         self.roasterSignature = roasterSignature
         self.defaultTemplate = defaultTemplate
         self.defaultSize = defaultSize
         self.defaultBrewGrams = defaultBrewGrams
+        self.visionAI = visionAI
     }
 
     enum CodingKeys: String, CodingKey {
-        case theme, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams
+        case theme, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams, visionAI
     }
 
     init(from decoder: Decoder) throws {
@@ -51,5 +157,6 @@ struct AppSettings: Codable, Equatable {
         defaultTemplate = (try? c.decodeIfPresent(CardTemplate.self, forKey: .defaultTemplate)) ?? .paper
         defaultSize = (try? c.decodeIfPresent(CardSize.self, forKey: .defaultSize)) ?? .portrait
         defaultBrewGrams = (try? c.decodeIfPresent(Double.self, forKey: .defaultBrewGrams)) ?? 15
+        visionAI = (try? c.decodeIfPresent(VisionAIConfig.self, forKey: .visionAI)) ?? VisionAIConfig()
     }
 }

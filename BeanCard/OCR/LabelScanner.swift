@@ -51,6 +51,9 @@ struct LabelScanner {
         if let price = parsed.price, price > 0, overwrite || bean.pricePerKg == 0 {
             bean.pricePerKg = price
         }
+        if let weight = parsed.weightGrams, weight > 0, overwrite || bean.weightGrams == 0 {
+            bean.weightGrams = weight
+        }
         bean.source = bean.source == .manual ? .ocr : bean.source
         bean.updatedAt = Date()
     }
