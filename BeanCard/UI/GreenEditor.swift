@@ -1,23 +1,26 @@
 import SwiftUI
+import PhotosUI
 
-/// 生豆详情。真正的「进货单」：批次、含水率、密度、单价，
-/// 这些字段熟豆卡上看不见，但决定了你下次还买不买这支。
+/// 生豆编辑表单：支持更换/移除标签照片、预设+自定义风味与全部进货字段。
 struct GreenEditor: View {
     @Environment(BeanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     let greenID: UUID?
+    var onCreated: ((UUID) -> Void)? = nil
 
     @State private var draft = GreenBean()
     @State private var loaded = false
     @State private var showDeleteConfirm = false
-    @State private var showScan = false
-    @State private var showRoast = false
+    @State private var photoPickerItem: PhotosPickerItem?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    SectionTitle(text: "标签 / 豆袋照片")
+                    photoRow
+
                     SectionTitle(text: "豆名")
                     VStack(spacing: 10) {
                         FieldRow(label: "中文名", text: $draft.name, placeholder: "耶加雪菲 科契尔")
@@ -28,76 +31,59 @@ struct GreenEditor: View {
                     VStack(spacing: 10) {
                         HStack(spacing: 10) {
                             FieldRow(label: "国家", text: $draft.country, placeholder: "埃塞俄比亚")
-                            FieldRow(label: "大区", text: $draft.region, placeholder: "耶加雪菲")
+                            FieldRow(label: "产区 / 大区", text: $draft.region, placeholder: "耶加雪菲")
                         }
-                        FieldRow(label: "庄园 / 合作社", text: $draft.farm, placeholder: "科契尔合作社")
+                        FieldRow(label: "庄园 / 合作社 / 处理站", text: $draft.farm, placeholder: "科契尔合作社")
                         HStack(spacing: 10) {
                             FieldRow(label: "海拔", text: $draft.altitude, placeholder: "1,950 m", mono: true)
                             FieldRow(label: "品种", text: $draft.variety, placeholder: "Heirloom")
                         }
-                        FieldRow(label: "处理法", text: $draft.process, placeholder: "水洗")
+                        FieldRow(label: "处理法", text: $draft.process, placeholder: "水洗 / 厌氧日晒")
                     }
 
-                    SectionTitle(text: "进货")
+                    SectionTitle(text: "进货信息")
                     VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            NumberRow(label: "买入总量", value: $draft.weightGrams, unit: "g")
+                            NumberRow(label: "单价", value: $draft.pricePerKg, unit: "¥/kg", decimal: true)
+                        }
                         HStack(spacing: 10) {
                             FieldRow(label: "产季", text: $draft.cropYear, placeholder: "2025-2026", mono: true)
                             FieldRow(label: "批次", text: $draft.batch, placeholder: "Lot 12", mono: true)
                         }
                         FieldRow(label: "生豆商 / 进口商", text: $draft.importer, placeholder: "XX 生豆")
                         HStack(spacing: 10) {
-                            NumberRow(label: "总量", value: $draft.weightGrams, unit: "g")
-                            NumberRow(label: "单价", value: $draft.pricePerKg, unit: "¥/kg", decimal: true)
-                        }
-                        HStack(spacing: 10) {
-                            FieldRow(label: "含水率", text: $draft.moisture, placeholder: "10.8 %", mono: true)
+                            FieldRow(label: "含水率", text: $draft.moisture, placeholder: "10.8%", mono: true)
                             FieldRow(label: "密度", text: $draft.density, placeholder: "720 g/L", mono: true)
                         }
                     }
 
-                    SectionTitle(text: "剩余", trailing: "按烘焙记录自动扣减")
-                    HStack {
-                        Text("还剩 \(Int(store.remaining(ofGreen: draft.id))) g")
-                            .font(Theme.mono)
-                            .foregroundStyle(Theme.fg)
-                        Spacer()
-                        Text("已烘 \(store.roasts.filter { $0.greenID == draft.id }.count) 次")
-                            .font(Theme.text(11))
-                            .foregroundStyle(Theme.fg3)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 9)
-                    .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
-
-                    SectionTitle(text: "生豆商写的风味", trailing: "最多 5 个")
+                    SectionTitle(text: "生豆商风味描述", trailing: "最多 5 个")
                     FlavorChips(selected: $draft.flavors, maxCount: 5)
 
                     SectionTitle(text: "备注")
                     TextField("", text: $draft.notes,
-                              prompt: Text("买过几次、好不好烘…").foregroundStyle(Theme.fg3),
+                              prompt: Text("好不好烘、复购感受…").foregroundStyle(Theme.fg3.opacity(0.65)),
                               axis: .vertical)
-                        .font(Theme.text(12))
+                        .font(Theme.text(12.5))
                         .foregroundStyle(Theme.fg)
                         .lineLimit(2...5)
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
+                        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
 
                     if greenID != nil {
-                        roastButton
-                            .padding(.top, 16)
+                        deleteRow.padding(.top, 20)
                     }
-
-                    deleteRow.padding(.top, 12)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
             .panelBackground()
-            .navigationTitle(greenID == nil ? "新建生豆" : "生豆")
+            .navigationTitle(greenID == nil ? "新建生豆" : "编辑生豆")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.bg, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }.foregroundStyle(Theme.fg2)
@@ -105,9 +91,12 @@ struct GreenEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
                         .fontWeight(.medium)
-                        .foregroundStyle(draft.name.isEmpty ? Theme.fg3 : Theme.fg)
-                        .disabled(draft.name.isEmpty)
+                        .foregroundStyle(canSave ? Theme.fg : Theme.fg3)
+                        .disabled(!canSave)
                 }
+            }
+            .onChange(of: photoPickerItem) { _, item in
+                Task { await attachPhoto(item) }
             }
             .confirmationDialog("删除这支生豆？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button("删除", role: .destructive) {
@@ -116,13 +105,7 @@ struct GreenEditor: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("已有的烘焙记录和熟豆会保留，只是解绑。")
-            }
-            .sheet(isPresented: $showRoast) {
-                if let greenID {
-                    RoastEditor(batchID: nil, presetGreenID: greenID)
-                        .presentationBackground(Theme.bg)
-                }
+                Text("已产出的熟豆和烘焙记录会保留，仅解除关联。")
             }
             .task {
                 guard !loaded else { return }
@@ -132,51 +115,75 @@ struct GreenEditor: View {
         }
     }
 
-    private var roastButton: some View {
-        Button {
-            save(keepOpen: true)
-            showRoast = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "flame")
-                Text("烘焙这支豆")
+    private var canSave: Bool {
+        !draft.name.trimmingCharacters(in: .whitespaces).isEmpty ||
+        !draft.nameEn.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var photoRow: some View {
+        HStack(spacing: 12) {
+            PhotoThumbView(image: store.image(named: draft.labelImageFile),
+                           fallbackText: draft.displayTitle,
+                           size: 52,
+                           cornerRadius: 8)
+            VStack(alignment: .leading, spacing: 6) {
+                PhotosPicker(selection: $photoPickerItem, matching: .images) {
+                    Text(draft.labelImageFile == nil ? "从相册选择照片" : "更换照片")
+                        .font(Theme.text(12.5, weight: .medium))
+                        .foregroundStyle(Theme.fg)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Theme.panel2, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.line2, lineWidth: 0.6))
+                }
+                if draft.labelImageFile != nil {
+                    Button("移除照片") {
+                        draft.labelImageFile = nil
+                    }
+                    .font(Theme.text(11))
+                    .foregroundStyle(Theme.red)
+                    .buttonStyle(.plain)
+                }
             }
-            .font(Theme.text(13, weight: .medium))
-            .foregroundStyle(Theme.bg)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .background(Theme.fg, in: RoundedRectangle(cornerRadius: 8))
+            Spacer()
+        }
+    }
+
+    private var deleteRow: some View {
+        Button {
+            showDeleteConfirm = true
+        } label: {
+            Text("删除这支生豆")
+                .font(Theme.text(12.5))
+                .foregroundStyle(Theme.red)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
 
-    private var deleteRow: some View {
-        Group {
-            if greenID != nil {
-                Button {
-                    showDeleteConfirm = true
-                } label: {
-                    Text("删除这支生豆")
-                        .font(Theme.text(12))
-                        .foregroundStyle(Theme.red)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Theme.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-            }
-        }
+    private func attachPhoto(_ item: PhotosPickerItem?) async {
+        guard let item,
+              let data = try? await item.loadTransferable(type: Data.self),
+              let ui = UIImage(data: data),
+              let saved = store.savePhoto(ui) else { return }
+        draft.labelImageFile = saved
     }
 
-    private func save(keepOpen: Bool = false) {
+    private func save() {
         CrashLog.mark("save:green")
-        guard !draft.name.isEmpty else { return }
+        guard canSave else { return }
         draft.updatedAt = Date()
         if let greenID {
             store.updateGreen(greenID) { $0 = draft }
+            dismiss()
         } else {
-            _ = store.addGreen(draft)
+            let created = store.addGreen(draft)
+            dismiss()
+            if let onCreated {
+                DispatchQueue.main.async { onCreated(created.id) }
+            }
         }
-        if !keepOpen { dismiss() }
     }
 }

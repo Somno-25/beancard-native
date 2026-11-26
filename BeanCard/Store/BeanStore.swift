@@ -1,10 +1,8 @@
 import Foundation
 import Observation
+import UIKit
 
 /// 单一数据源。视图只跟它说话，它只跟 `StoreFile` 说话。
-///
-/// 用 `@Observable`（iOS 17）而不是 `ObservableObject`：
-/// 只有真正读到的属性才触发重绘，三张表各自订阅，列表不会因为改备注而整页刷新。
 @Observable
 final class BeanStore {
 
@@ -13,9 +11,11 @@ final class BeanStore {
     private(set) var lastProblem: String?
 
     private let file: StoreFile
+    private let imageCache = NSCache<NSString, UIImage>()
 
     init(file: StoreFile = .default) {
         self.file = file
+        self.imageCache.countLimit = 80
         let (db, problem) = file.loadOrRecover()
         self.database = db
         self.lastProblem = problem
@@ -26,13 +26,62 @@ final class BeanStore {
     var greens: [GreenBean] { database.greensSorted }
     var roasted: [RoastedBean] { database.roastedSorted }
     var roasts: [RoastBatch] { database.roasts.sorted { $0.roastDate > $1.roastDate } }
+    var settings: AppSettings { database.settings }
 
     func green(_ id: UUID?) -> GreenBean? { database.green(id: id) }
     func roasted(_ id: UUID?) -> RoastedBean? { database.roasted(id: id) }
     func remaining(ofGreen id: UUID) -> Double { database.greenRemaining(id) }
+    func roasts(ofGreen id: UUID) -> [RoastBatch] { database.roasts(ofGreen: id) }
+    func roastBatch(forRoasted id: UUID) -> RoastBatch? { database.roastBatch(forRoasted: id) }
 
     func phase(of bean: RoastedBean, now: Date = Date()) -> BeanPhaseInfo {
         BeanPhaseCalculator.info(roastDate: bean.roastDate, level: bean.level, now: now)
+    }
+
+    /// 熟豆实际显示的照片：优先用熟豆自己配的图，没有就沿用关联生豆的标签图。
+    func effectivePhotoFile(for bean: RoastedBean) -> String? {
+        if let own = bean.photoFile, !own.isEmpty { return own }
+        return green(bean.greenID)?.labelImageFile
+    }
+
+    /// 构造某支熟豆的完整 `CardSpec`（合并生豆产地、烘焙批次失重、个人署名）。
+    func cardSpec(for bean: RoastedBean, style: CardStyle? = nil) -> CardSpec {
+        let linkedGreen = green(bean.greenID)
+        let batch = roastBatch(forRoasted: bean.id)
+        let resolvedStyle = style ?? CardStyle(
+            template: bean.preferredTemplate ?? settings.defaultTemplate,
+            size: bean.preferredSize ?? settings.defaultSize
+        )
+        return CardSpec(roasted: bean,
+                        green: linkedGreen,
+                        batch: batch,
+                        roasterSignature: settings.roasterSignature,
+                        style: resolvedStyle)
+    }
+
+    // MARK: - 照片
+
+    func image(named fileName: String?) -> UIImage? {
+        guard let fileName, !fileName.isEmpty else { return nil }
+        let key = fileName as NSString
+        if let cached = imageCache.object(forKey: key) { return cached }
+        guard let loaded = file.loadImage(named: fileName) else { return nil }
+        imageCache.setObject(loaded, forKey: key)
+        return loaded
+    }
+
+    @discardableResult
+    func savePhoto(_ image: UIImage) -> String? {
+        do {
+            let name = try file.saveImage(image)
+            if let reloaded = file.loadImage(named: name) {
+                imageCache.setObject(reloaded, forKey: name as NSString)
+            }
+            return name
+        } catch {
+            lastProblem = error.localizedDescription
+            return nil
+        }
     }
 
     // MARK: - 写（全部走 mutate + save，不暴露裸数组）
@@ -51,6 +100,12 @@ final class BeanStore {
         } catch {
             lastProblem = error.localizedDescription
         }
+    }
+
+    // MARK: 偏好设置
+
+    func updateSettings(_ change: (inout AppSettings) -> Void) {
+        mutate { change(&$0.settings) }
     }
 
     // MARK: 生豆
@@ -72,7 +127,6 @@ final class BeanStore {
     }
 
     /// 删生豆：不删它的烘焙记录和熟豆，只把外键置空、保留名字快照。
-    /// 理由：豆子喝完了但「我烘过它」这件事要留在历史里。
     func deleteGreen(_ id: UUID) {
         mutate { db in
             db.greens.removeAll { $0.id == id }
@@ -103,6 +157,36 @@ final class BeanStore {
         }
     }
 
+    /// 快捷扣减克数（比如一次手冲 -15g）。扣到 0 自动标记为已喝完。
+    func consumeRoasted(_ id: UUID, grams: Double) {
+        guard grams > 0 else { return }
+        updateRoasted(id) { bean in
+            if bean.weightGrams > 0 {
+                let next = max(0, bean.remainingGrams - grams)
+                bean.remainingGrams = next
+                if next <= 0 { bean.isFinished = true }
+            }
+        }
+    }
+
+    /// 一键标记喝完。
+    func markRoastedFinished(_ id: UUID) {
+        updateRoasted(id) { bean in
+            bean.remainingGrams = 0
+            bean.isFinished = true
+        }
+    }
+
+    /// 误标喝完后重新恢复为在喝。
+    func reopenRoasted(_ id: UUID) {
+        updateRoasted(id) { bean in
+            bean.isFinished = false
+            if bean.weightGrams > 0 && bean.remainingGrams <= 0 {
+                bean.remainingGrams = min(bean.weightGrams, settings.defaultBrewGrams)
+            }
+        }
+    }
+
     func deleteRoasted(_ id: UUID) {
         mutate { db in
             db.roasted.removeAll { $0.id == id }
@@ -114,10 +198,6 @@ final class BeanStore {
 
     // MARK: 烘焙（一次操作改三张表，必须原子）
 
-    /// 烘一锅：记一条烘焙、减生豆库存、加一支熟豆。
-    ///
-    /// 做成一个函数而不是让界面调三次，是因为中间任何一步失败都会让
-    /// 「生豆少了但熟豆没出现」，之后很难查。
     @discardableResult
     func commitRoast(green: GreenBean,
                      roastDate: Date,
@@ -146,6 +226,7 @@ final class BeanStore {
         bean.roastDate = roastDate
         bean.weightGrams = outputGrams
         bean.remainingGrams = outputGrams
+        bean.isFinished = false
         bean.flavors = Array(green.flavors.prefix(Flavor.maxOnCard))
 
         var batch = RoastBatch()
@@ -184,16 +265,27 @@ final class BeanStore {
     // MARK: 整体替换（导入 / 清空）
 
     func replaceAll(with db: BeanDatabase) {
+        imageCache.removeAllObjects()
         mutate { $0 = db.migrated() }
     }
 
     func importJSON(_ data: Data) throws {
-        let db = try file.importData(data)
+        _ = try importBackup(data)
+    }
+
+    @discardableResult
+    func importBackup(_ data: Data) throws -> Int {
+        let (db, imgCount) = try file.importArchiveOrJSON(data)
         replaceAll(with: db)
+        return imgCount
     }
 
     func exportJSON() throws -> Data {
         try file.exportData(database)
+    }
+
+    func exportBackup(includeImages: Bool = true) throws -> Data {
+        try file.exportArchive(database, includeImages: includeImages)
     }
 
     func clearProblem() { lastProblem = nil }

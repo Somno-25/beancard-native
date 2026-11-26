@@ -2,14 +2,41 @@ import Foundation
 
 /// 整个 App 的数据，一次全量读写。
 ///
-/// `schema` 是给未来的自己留的：改结构时 +1，`migrate()` 里按版本号补。
+/// `schema` 用于版本迁移：v3 加入了 `settings`（主题/个人烘焙署名）与熟豆完饮/配图字段，
+/// 完全向后兼容 v2 本地 JSON 与网页版导出的 JSON。
 struct BeanDatabase: Codable, Equatable {
-    var schema: Int = 2
+    var schema: Int = 3
     var greens: [GreenBean] = []
     var roasts: [RoastBatch] = []
     var roasted: [RoastedBean] = []
+    var settings: AppSettings = AppSettings()
 
-    static let currentSchema = 2
+    static let currentSchema = 3
+
+    init(schema: Int = 3,
+         greens: [GreenBean] = [],
+         roasts: [RoastBatch] = [],
+         roasted: [RoastedBean] = [],
+         settings: AppSettings = AppSettings()) {
+        self.schema = schema
+        self.greens = greens
+        self.roasts = roasts
+        self.roasted = roasted
+        self.settings = settings
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case schema, greens, roasts, roasted, settings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? 2
+        greens = (try? c.decodeIfPresent([GreenBean].self, forKey: .greens)) ?? []
+        roasts = (try? c.decodeIfPresent([RoastBatch].self, forKey: .roasts)) ?? []
+        roasted = (try? c.decodeIfPresent([RoastedBean].self, forKey: .roasted)) ?? []
+        settings = (try? c.decodeIfPresent(AppSettings.self, forKey: .settings)) ?? AppSettings()
+    }
 
     var isEmpty: Bool { greens.isEmpty && roasts.isEmpty && roasted.isEmpty }
 
@@ -32,14 +59,26 @@ struct BeanDatabase: Codable, Equatable {
         return max(0, g.weightGrams - used)
     }
 
+    /// 某支生豆的所有烘焙记录（最新在前）。
+    func roasts(ofGreen id: UUID) -> [RoastBatch] {
+        roasts.filter { $0.greenID == id }
+            .sorted { $0.roastDate > $1.roastDate }
+    }
+
+    /// 某支熟豆对应的烘焙记录（如果有）。
+    func roastBatch(forRoasted id: UUID) -> RoastBatch? {
+        roasts.first { $0.roastedID == id }
+    }
+
     /// 某支生豆烘过几次。
     func roastCount(ofGreen id: UUID) -> Int {
         roasts.filter { $0.greenID == id }.count
     }
 
-    /// 熟豆列表默认排序：新烘的在前；同一天按名字。
+    /// 熟豆列表默认排序：在喝的在前、已喝完沉底；组内按烘焙日期新到旧。
     var roastedSorted: [RoastedBean] {
         roasted.sorted {
+            if $0.isFinished != $1.isFinished { return !$0.isFinished }
             if $0.roastDate != $1.roastDate { return $0.roastDate > $1.roastDate }
             return $0.displayTitle < $1.displayTitle
         }
@@ -52,29 +91,32 @@ struct BeanDatabase: Codable, Equatable {
     // MARK: - 迁移
 
     /// 从旧版本（或网页导出的 JSON）读上来之后调用。
-    ///
-    /// v1 是网页早期的扁平豆库（只有熟豆、没有生豆和烘焙），
-    /// 迁移策略：全部当熟豆，`greenID` 置空，不编造生豆。
     static func decode(from data: Data) throws -> BeanDatabase {
-        // 网页版（v2 三张表 / v1 扁平数组）优先走导入器
+        // 先尝试原生格式（带 schema 或标准 ISO8601 日期），避免与网页版字段误判
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let db = try? decoder.decode(BeanDatabase.self, from: data),
+           (!db.isEmpty || String(data: data, encoding: .utf8)?.contains("\"schema\"") == true) {
+            return db.migrated()
+        }
+
+        // 再尝试网页版（v2 三张表 / v1 扁平数组）
         if let imported = try? WebImport.database(from: data) {
             return imported.migrated()
         }
 
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        // 空库原生 JSON 兜底
         if let db = try? decoder.decode(BeanDatabase.self, from: data) {
             return db.migrated()
         }
         throw StoreError.unreadable
     }
 
-    /// 补齐缺失字段、去重、修好悬空外键。
+    /// 补齐缺失字段、修好悬空外键。
     func migrated() -> BeanDatabase {
         var db = self
         db.schema = Self.currentSchema
 
-        // 熟豆的 greenID 指向不存在的生豆 → 置空（保留 greenName 快照）
         let greenIDs = Set(db.greens.map(\.id))
         for i in db.roasted.indices {
             if let gid = db.roasted[i].greenID, !greenIDs.contains(gid) {
@@ -88,7 +130,6 @@ struct BeanDatabase: Codable, Equatable {
             }
         }
 
-        // 卡面最多 5 个风味，多的截掉（模板本来就放不下）
         for i in db.roasted.indices where db.roasted[i].flavors.count > Flavor.maxOnCard {
             db.roasted[i].flavors = Array(db.roasted[i].flavors.prefix(Flavor.maxOnCard))
         }
@@ -114,7 +155,7 @@ enum StoreError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadable: return "数据文件读不出来，已用空库启动"
+        case .unreadable: return "数据文件读不出来，请确认是豆卡导出的备份文件"
         case .writeFailed(let m): return "保存失败：\(m)"
         }
     }

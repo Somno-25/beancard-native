@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct BeanCardApp: App {
-    /// 全 App 一个 store，注入到环境里；视图用 `@Environment(BeanStore.self)` 取。
+    /// 全 App 单一数据源，注入到环境里。
     @State private var store = BeanStore()
 
     init() {
@@ -13,7 +13,6 @@ struct BeanCardApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                .preferredColorScheme(.dark)
         }
     }
 }

@@ -7,7 +7,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: 0.2.1
+    MARKETING_VERSION: 0.3.0
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     DEVELOPMENT_TEAM: ""
@@ -22,10 +22,6 @@ targets:
       - path: BeanCard
         excludes:
           - "Support/Info.plist"
-          - "Resources/card/**"
-      - path: BeanCard/Resources/card
-        type: folder
-        buildPhase: resources
     settings:
       base:
         INFOPLIST_FILE: BeanCard/Support/Info.plist

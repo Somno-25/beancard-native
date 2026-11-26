@@ -34,7 +34,7 @@ struct GreenBean: Codable, Identifiable, Hashable {
     var flavors: [String] = []     // 生豆商标的风味，作为「期待」保存
     var notes: String = ""
 
-    var labelImageFile: String?    // 标签照片，存在 Documents/labels 下
+    var labelImageFile: String?    // 标签原图，存在 Application Support/BeanCard/labels 下
     var source: Source = .manual
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
@@ -42,6 +42,40 @@ struct GreenBean: Codable, Identifiable, Hashable {
     enum Source: String, Codable {
         case manual   // 手填
         case ocr      // 拍照识别
+    }
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, nameEn, country, region, farm, altitude, variety, process
+        case cropYear, batch, importer, moisture, density, weightGrams, pricePerKg
+        case flavors, notes, labelImageFile, source, createdAt, updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        nameEn = (try? c.decodeIfPresent(String.self, forKey: .nameEn)) ?? ""
+        country = (try? c.decodeIfPresent(String.self, forKey: .country)) ?? ""
+        region = (try? c.decodeIfPresent(String.self, forKey: .region)) ?? ""
+        farm = (try? c.decodeIfPresent(String.self, forKey: .farm)) ?? ""
+        altitude = (try? c.decodeIfPresent(String.self, forKey: .altitude)) ?? ""
+        variety = (try? c.decodeIfPresent(String.self, forKey: .variety)) ?? ""
+        process = (try? c.decodeIfPresent(String.self, forKey: .process)) ?? ""
+        cropYear = (try? c.decodeIfPresent(String.self, forKey: .cropYear)) ?? ""
+        batch = (try? c.decodeIfPresent(String.self, forKey: .batch)) ?? ""
+        importer = (try? c.decodeIfPresent(String.self, forKey: .importer)) ?? ""
+        moisture = (try? c.decodeIfPresent(String.self, forKey: .moisture)) ?? ""
+        density = (try? c.decodeIfPresent(String.self, forKey: .density)) ?? ""
+        weightGrams = (try? c.decodeIfPresent(Double.self, forKey: .weightGrams)) ?? 0
+        pricePerKg = (try? c.decodeIfPresent(Double.self, forKey: .pricePerKg)) ?? 0
+        flavors = (try? c.decodeIfPresent([String].self, forKey: .flavors)) ?? []
+        notes = (try? c.decodeIfPresent(String.self, forKey: .notes)) ?? ""
+        labelImageFile = try? c.decodeIfPresent(String.self, forKey: .labelImageFile)
+        source = (try? c.decodeIfPresent(Source.self, forKey: .source)) ?? .manual
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? Date()
+        updatedAt = (try? c.decodeIfPresent(Date.self, forKey: .updatedAt)) ?? Date()
     }
 
     /// 列表里显示的主标题：没中文名就用英文名，都没有就是「未命名生豆」。

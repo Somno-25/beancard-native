@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// 烘焙记录：一次烘焙就是「生豆 → 熟豆」的那一下。
-/// 这个界面唯一必须做对的事是把失重率算出来并显示——
-/// 那是判断烘焙曲线有没有跑偏的第一个信号。
+/// 极速「烘一炉」弹层：
+/// 对着具体那支生豆点进来，只需选烘焙度 + 确认出豆量（入豆与日期给默认值，机台/备注/改名全折叠），
+/// 一键「烘完入库并出卡」原子扣减生豆库存并直跳新熟豆豆卡页。
 struct RoastEditor: View {
     @Environment(BeanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     let batchID: UUID?
     var presetGreenID: UUID?
-    /// 烘完把新熟豆交给上层，让它直接跳到那支豆的详情（少走一步「去熟豆库找它」）
     var onCreated: ((UUID) -> Void)? = nil
 
     @State private var greenID: UUID?
     @State private var roastDate = Date()
-    @State private var level: RoastLevel = .medium
-    @State private var inputText = "500"
-    @State private var outputText = "420"
+    @State private var level: RoastLevel = .light
+    @State private var inputText = "200"
+    @State private var outputText = "170"
+    @State private var outputEditedManually = false
     @State private var machine = ""
     @State private var notes = ""
     @State private var roastedName = ""
@@ -38,100 +38,106 @@ struct RoastEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionTitle(text: "生豆")
-                    greenPicker
+                    greenSelector
 
-                    SectionTitle(text: "这一炉")
-                    VStack(spacing: 10) {
-                        HStack(spacing: 10) {
+                    SectionTitle(text: "烘焙度")
+                    roastLevelGrid
+
+                    SectionTitle(text: "重量", trailing: "改入豆会自动按 15% 预估出豆")
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("入豆").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+                            gramField($inputText) { newInput in
+                                guard !outputEditedManually, let val = Double(newInput), val > 0 else { return }
+                                outputText = String(Int((val * 0.85).rounded()))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("出豆（熟豆净重）").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+                            gramField($outputText) { _ in
+                                outputEditedManually = true
+                            }
+                        }
+                    }
+
+                    lossCard.padding(.top, 12)
+
+                    DisclosureGroup(isExpanded: $showMore) {
+                        VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("烘焙日期").font(Theme.text(11)).foregroundStyle(Theme.fg3)
                                 DatePicker("", selection: $roastDate, displayedComponents: .date)
                                     .labelsHidden()
                                     .tint(Theme.fg)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 9)
+                                    .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
+                                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
                             }
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("烘焙度").font(Theme.text(11)).foregroundStyle(Theme.fg3)
-                                Menu {
-                                    ForEach(RoastLevel.allCases, id: \.self) { l in
-                                        Button(l.rawValue) { level = l }
-                                    }
-                                } label: {
-                                    HStack {
-                                        Text(level.rawValue).font(Theme.text(13)).foregroundStyle(Theme.fg)
-                                        Spacer()
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 9)).foregroundStyle(Theme.fg3)
-                                    }
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 10)
-                                    .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
-                                }
-                            }
-                        }
 
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("入豆").font(Theme.text(11)).foregroundStyle(Theme.fg3)
-                                gramField($inputText)
+                            if batchID == nil {
+                                FieldRow(label: "熟豆名（留空默认用生豆名）",
+                                         text: $roastedName,
+                                         placeholder: green?.displayTitle ?? "")
                             }
+
+                            FieldRow(label: "烘焙机", text: $machine, placeholder: "例如 KALEIDO M10 / 桑莱特")
+
                             VStack(alignment: .leading, spacing: 5) {
-                                Text("出豆").font(Theme.text(11)).foregroundStyle(Theme.fg3)
-                                gramField($outputText)
+                                Text("曲线与备注").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+                                TextField("", text: $notes,
+                                          prompt: Text("火力、风门、一爆时间、发展率…").foregroundStyle(Theme.fg3.opacity(0.65)),
+                                          axis: .vertical)
+                                    .font(Theme.text(12.5))
+                                    .foregroundStyle(Theme.fg)
+                                    .lineLimit(2...5)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
                             }
-                        }
-
-                        lossCard
-                    }
-
-                    DisclosureGroup(isExpanded: $showMore) {
-                        VStack(spacing: 10) {
-                            FieldRow(label: "烘焙机", text: $machine, placeholder: "例如 KALEIDO M10")
-                            TextField("", text: $notes,
-                                      prompt: Text("火力、风门、一爆时间…").foregroundStyle(Theme.fg3),
-                                      axis: .vertical)
-                                .font(Theme.text(12))
-                                .foregroundStyle(Theme.fg)
-                                .lineLimit(2...5)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 8)
-                                .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
                         }
                         .padding(.top, 8)
                     } label: {
-                        SectionTitle(text: "机器与备注", trailing: showMore ? "" : "可不填")
+                        SectionTitle(text: "更多（日期、改名、机台备注）",
+                                     trailing: showMore ? "" : CardSpec.dayFormatter.string(from: roastDate))
                     }
                     .tint(Theme.fg2)
 
-                    if batchID == nil {
-                        SectionTitle(text: "新建熟豆的名字", trailing: "可空，默认用生豆名")
-                        FieldRow(label: "熟豆名", text: $roastedName, placeholder: green?.displayTitle ?? "")
+                    // 醒目底部主按钮
+                    Button {
+                        save()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: batchID == nil ? "flame.fill" : "checkmark")
+                                .font(.system(size: 12))
+                            Text(batchID == nil ? "烘完入库并出豆卡" : "保存修改")
+                                .font(Theme.text(13.5, weight: .semibold))
+                        }
+                        .foregroundStyle(canSave ? Theme.bg : Theme.fg3)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(canSave ? Theme.fg : Theme.panel3, in: RoundedRectangle(cornerRadius: 10))
                     }
+                    .buttonStyle(.plain)
+                    .disabled(!canSave)
+                    .padding(.top, 20)
 
                     if batchID != nil {
-                        deleteRow.padding(.top, 18)
+                        deleteRow.padding(.top, 12)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 40)
+                .padding(.bottom, 36)
             }
             .scrollIndicators(.hidden)
             .panelBackground()
-            .navigationTitle(batchID == nil ? "记一笔烘焙" : "烘焙记录")
+            .navigationTitle(batchID == nil ? "烘一炉" : "编辑烘焙记录")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.bg, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }.foregroundStyle(Theme.fg2)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(batchID == nil ? "烘完入库" : "保存") { save() }
-                        .fontWeight(.medium)
-                        .foregroundStyle(canSave ? Theme.fg : Theme.fg3)
-                        .disabled(!canSave)
                 }
             }
             .confirmationDialog("删除这条烘焙记录？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -141,7 +147,7 @@ struct RoastEditor: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("产出的熟豆会保留，只是解绑。")
+                Text("产出的熟豆会保留，生豆余量会随之恢复。")
             }
             .task {
                 guard !loaded else { return }
@@ -151,19 +157,14 @@ struct RoastEditor: View {
                     level = b.level
                     inputText = String(Int(b.inputGrams))
                     outputText = String(Int(b.outputGrams))
+                    outputEditedManually = true
                     machine = b.machine
                     notes = b.notes
                     roastedName = b.roastedName
-                } else if let presetGreenID {
-                    greenID = presetGreenID
-                    if let g = store.green(presetGreenID) {
-                        let remain = store.remaining(ofGreen: g.id)
-                        let suggest = remain > 0 ? min(200, max(50, remain)) : 200
-                        inputText = String(Int(suggest))
-                        outputText = String(Int((suggest * 0.85).rounded()))
-                    }
-                } else {
-                    greenID = store.greens.first?.id
+                    showMore = !b.machine.isEmpty || !b.notes.isEmpty
+                } else if let gid = presetGreenID ?? store.greens.first?.id {
+                    greenID = gid
+                    applySuggestedWeights(for: gid)
                 }
                 loaded = true
             }
@@ -174,127 +175,170 @@ struct RoastEditor: View {
         batchID != nil || (green != nil && inputGrams > 0 && outputGrams > 0)
     }
 
+    private func applySuggestedWeights(for gid: UUID) {
+        let remain = store.remaining(ofGreen: gid)
+        let suggest: Double = remain > 0 ? min(200, max(50, remain)) : 200
+        inputText = String(Int(suggest.rounded()))
+        outputText = String(Int((suggest * 0.85).rounded()))
+        outputEditedManually = false
+    }
+
     // MARK: 生豆选择
 
-    private var greenPicker: some View {
+    private var greenSelector: some View {
         VStack(alignment: .leading, spacing: 6) {
             Menu {
                 ForEach(store.greens) { g in
                     Button("\(g.displayTitle) · 剩 \(Int(store.remaining(ofGreen: g.id)))g") {
                         greenID = g.id
+                        applySuggestedWeights(for: g.id)
                     }
                 }
             } label: {
-                HStack {
-                    Text(green?.displayTitle ?? "选择生豆")
-                        .font(Theme.text(13))
-                        .foregroundStyle(green == nil ? Theme.fg3 : Theme.fg)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9)).foregroundStyle(Theme.fg3)
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 10)
-                .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
-            }
-
-            if let g = green {
-                HStack(spacing: 6) {
-                    Text(g.originLine.isEmpty ? "—" : g.originLine)
-                    Text("·")
-                    Text("剩 \(Int(store.remaining(ofGreen: g.id)))g")
-                    if g.pricePerKg > 0 {
-                        Text("·")
-                        Text("¥\(Int(g.pricePerKg))/kg")
+                HStack(spacing: 10) {
+                    if let g = green {
+                        PhotoThumbView(image: store.image(named: g.labelImageFile),
+                                       fallbackText: g.displayTitle,
+                                       size: 34,
+                                       cornerRadius: 6)
                     }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(green?.displayTitle ?? "选择生豆")
+                            .font(Theme.text(13, weight: .medium))
+                            .foregroundStyle(green == nil ? Theme.fg3 : Theme.fg)
+                            .lineLimit(1)
+                        if let g = green {
+                            let remain = Int(store.remaining(ofGreen: g.id))
+                            Text([g.originLine, "剩 \(remain)g"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(Theme.text(11))
+                                .foregroundStyle(Theme.fg3)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.fg3)
                 }
-                .font(Theme.text(11))
-                .foregroundStyle(Theme.fg3)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line, lineWidth: 0.6))
             }
         }
     }
 
-    // MARK: 失重
+    // MARK: 一键烘焙度胶囊
+
+    private var roastLevelGrid: some View {
+        FlowLayout(spacing: 7) {
+            ForEach(RoastLevel.allCases) { item in
+                let on = level == item
+                Button {
+                    level = item
+                } label: {
+                    Text(item.rawValue)
+                        .font(Theme.text(12.5, weight: on ? .medium : .regular))
+                        .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(on ? Theme.fg : Theme.panel2, in: Capsule())
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: 失重与成本卡
 
     private var lossCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(loss.map { String(format: "%.1f%%", $0 * 100) } ?? "—")
-                    .font(.system(size: 26, weight: .medium).monospacedDigit())
-                    .foregroundStyle(lossColor)
-                Text("失重率")
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(loss.map { String(format: "%.1f%%", $0 * 100) } ?? "—")
+                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(lossColor)
+                    Text("失重率")
+                        .font(Theme.text(11))
+                        .foregroundStyle(Theme.fg3)
+                }
+                Text(lossHint)
                     .font(Theme.text(11))
                     .foregroundStyle(Theme.fg3)
-                Spacer()
-                if let g = green, g.pricePerKg > 0, outputGrams > 0 {
-                    Text("熟豆成本 ¥\(Int(g.pricePerKg * inputGrams / 1000 / outputGrams * 1000))/kg")
-                        .font(Theme.monoSmall)
+            }
+            Spacer()
+            if let g = green, g.pricePerKg > 0, outputGrams > 0 {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("¥\(Int(g.pricePerKg * inputGrams / outputGrams))/kg")
+                        .font(Theme.mono)
+                        .foregroundStyle(Theme.fg)
+                    Text("熟豆折算成本")
+                        .font(Theme.text(10))
                         .foregroundStyle(Theme.fg3)
                 }
             }
-            Text(lossHint)
-                .font(Theme.text(11))
-                .foregroundStyle(Theme.fg3)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+        .padding(11)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line, lineWidth: 0.6))
     }
 
     private var lossColor: Color {
         guard let loss else { return Theme.fg3 }
         switch loss {
-        case ..<0.10: return Theme.blue     // 太浅，可能没烘透
-        case 0.10..<0.18: return Theme.fg   // 正常区间
+        case ..<0.10: return Theme.blue
+        case 0.10..<0.18: return Theme.fg
         case 0.18..<0.22: return Theme.amber
-        default: return Theme.red           // 过深或称错了
+        default: return Theme.red
         }
     }
 
     private var lossHint: String {
-        guard let loss else { return "填上入豆和出豆，自动算失重。" }
+        guard let loss else { return "填入豆和出豆自动计算" }
         switch loss {
-        case ..<0.10: return "低于 10%：多半没烘透，或者入豆量记错了。"
-        case 0.10..<0.18: return "10–18%：正常范围。"
-        case 0.18..<0.22: return "18–22%：偏深，注意一爆后的发展时间。"
-        default: return "超过 22%：要么烘太深，要么出豆重量称错了。"
+        case ..<0.10: return "偏低（<10%），确认是否称重误差"
+        case 0.10..<0.18: return "正常烘焙失重区间"
+        case 0.18..<0.22: return "偏深烘焙（18–22%）"
+        default: return "偏高（>22%），请核对出豆克数"
         }
     }
 
-    private func gramField(_ text: Binding<String>) -> some View {
+    private func gramField(_ text: Binding<String>, onEdit: @escaping (String) -> Void) -> some View {
         HStack(spacing: 4) {
             TextField("0", text: text)
-                .font(Theme.mono)
+                .font(.system(size: 16, weight: .medium).monospacedDigit())
                 .foregroundStyle(Theme.fg)
                 .keyboardType(.numberPad)
                 .onChange(of: text.wrappedValue) { _, newValue in
                     let cleaned = newValue.filter { $0.isNumber }
                     if cleaned != newValue { text.wrappedValue = cleaned }
+                    onEdit(cleaned)
                 }
-            Text("g").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+            Text("g").font(Theme.text(12)).foregroundStyle(Theme.fg3)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 8)
-        .background(Theme.panel3, in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
     }
 
     private var deleteRow: some View {
         Button {
             showDeleteConfirm = true
         } label: {
-            Text("删除这条记录")
+            Text("删除这条烘焙记录")
                 .font(Theme.text(12))
                 .foregroundStyle(Theme.red)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .background(Theme.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+                .background(Theme.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: 保存
-
     private func save() {
+        CrashLog.mark("save:roast")
         if let batchID {
             store.updateRoast(batchID) { b in
                 b.roastDate = roastDate
@@ -317,10 +361,9 @@ struct RoastEditor: View {
                                      roastedName: roastedName,
                                      machine: machine,
                                      notes: notes)
+        dismiss()
         if let onCreated {
-            onCreated(bean.id)          // 上层把 sheet 换成新熟豆的详情
-        } else {
-            dismiss()
+            DispatchQueue.main.async { onCreated(bean.id) }
         }
     }
 }

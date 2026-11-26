@@ -1,72 +1,40 @@
-# 豆卡 · 原生 iOS（SwiftUI）
+# 豆卡 BeanCard · iOS 纯原生版（v0.3.0）
 
-生豆 → 烘焙 → 熟豆 → 卡片。这是原生实现，**不是 WKWebView 套壳**：
-除了「把一张卡画出来」那一步交给 WebKit，其余全部是 SwiftUI + Swift。
+为自家烘焙咖啡爱好者打造的离线 iOS 原生工具：**生豆入库 → 极速烘一炉 → 熟豆赏味追踪 → 豆卡与热敏豆签**。
 
-## 为什么还留着 WebView
+全 App 100% 纯 SwiftUI + Swift 原生实现，零 WebView、零外部依赖、零网络请求。
 
-三套模板的排版规则（按 token 折行、标点避头尾、两行均衡、字号自适应缩）调了很久，
-在网页版里已经验证过 27 张卡、386 个文字节点不越界不重叠。重写成 SwiftUI 的
-`Canvas` 等于把这些坑再踩一遍，而且打印/导出的字体度量对不上。
+## 功能概览
 
-所以分工是：
+- **双视图豆库（brew-guide 极简风）**：顶部仅保留「熟豆 / 生豆」，跟随系统自动切换浅色 / 深色主题（也可在设置里手动锁定）。
+- **浏览与操作优先**：
+  - 点开熟豆直接展示实时渲染的高清豆卡、模板/尺寸切换、导出与一键扣减克数 / 标记喝完；
+  - 点开生豆直接展示标签原图、剩余库存进度、醒目的「烘一炉」按钮及历史烘焙炉次。
+- **三套纯 SwiftUI 精品模板 × 五种尺寸**：
+  - 模板：`纸感豆卡`、`深色档案`、`热敏豆签`（纯黑白 1-bit 高对比，专为豆袋/豆罐热敏贴纸设计），支持个人烘焙署名；
+  - 尺寸：`3:4`、`1:1`、`9:16` 电子分享卡 + `50×70mm`、`40×60mm` 贴纸尺寸；
+  - 导出：3x 高清 PNG（存相册 / 系统分享给微信、小红书、热敏打印机 App）+ 精确毫米矢量 PDF（AirPrint 直打）。
+- **离线文档扫描 + 苹果本机 AI**：
+  - 系统 `VNDocumentCameraViewController` 自动框选生豆标签并做透视纠偏，自动留存原图；
+  - Vision OCR（已修复 EXIF 方向）+ Apple `FoundationModels`（`@Generable`）端侧结构化提取，规则引擎离线兜底。
+- **数据安全**：本地原子写 + `.bak` 备份，支持导出/导入含照片的完整归档文件，完全兼容旧版与网页版 JSON。
 
-- **WebView**：只接收 `{template, size, payload}`，跑 `window.__bean.buildSVG()`，画一张 SVG，截图导出。
-- **其余全部原生**：列表、搜索、筛选、表单、相册、相机、OCR、存储、JSON 导入导出。
+## 代码结构
 
-`BeanCard/Resources/card/` 里的 `card.html` + `card.js` 由
-`node tools/extract-card-js.js` 从网页原型里抽出来，**别手改**；改模板请改
-`../prototype.html` 后重新抽。
-
-## 目录
-
-| 路径 | 内容 |
+| 目录 | 职责 |
 |---|---|
-| `BeanCard/App` | 入口、根视图 |
-| `BeanCard/Model` | 生豆/熟豆/烘焙记录、风味、五维、阶段计算 |
-| `BeanCard/Store` | 存档、迁移、原子写、JSON 导入导出 |
-| `BeanCard/Render` | `CardSpec`（数据→卡片字段）、`CardPayload`（→ JS 的 JSON）、`CardRenderer`（WebView + 截图） |
-| `BeanCard/OCR` | Vision 识别 + 本地词表解析（不联网） |
-| `BeanCard/UI` | 主题、列表、三个编辑页、拍照录入、设置 |
-| `BeanCardTests` | 13 个单测：解析、存档、阶段边界、导入重连外键 |
-| `tools/extract-card-js.js` | 从网页原型抽出卡片渲染脚本 |
+| `BeanCard/App` | `BeanCardApp` 入口、`RootView`（动态浅深主题） |
+| `BeanCard/Model` | `GreenBean`、`RoastBatch`、`RoastedBean`、`CardStyle`、`AppPreferences`、`BeanPhase`、`Flavor`、`BeanDims` |
+| `BeanCard/Store` | `BeanDatabase`、`StoreFile`（原子写 / 照片存储 / 含图归档）、`BeanStore`、`WebImport` |
+| `BeanCard/Render` | `CardSpec`、`CardCanvasView`（三套纯 SwiftUI 模板）、`CardExporter`（PNG / 毫米 PDF / AirPrint） |
+| `BeanCard/OCR` | `DocumentScanner`、`VisionOCR`、`LabelExtractor`（FoundationModels + 规则）、`LabelParser`、`LabelScanner` |
+| `BeanCard/UI` | `LibraryView`、`RoastedDetailView`、`GreenDetailView`、`RoastEditor`、`ScanSheet`、`CardPreviewView`、`SettingsSheet`、`Theme`、`Components` |
+| `BeanCardTests` | `LabelParserTests`、`StoreTests`（含旧 JSON 兼容、完饮扣减、含图备份、纯 SwiftUI 导出测试） |
 
-## 界面怎么来的
+## 安装与自签
 
-抄的是 brew-guide 的调子，不是抄像素：
+每次推送 `main` 分支后，GitHub Actions（`macos-26`）会自动运行 `xcodegen`、编译、执行全部单测，并发布未签名 IPA 到 Releases。
 
-- 深灰底 `#171717`，层次靠 `#1B1B1B` / `#202020` / `#262626` 三级面板。
-- 分隔线是 7% 白的发丝线，不用 `Divider()`（默认太亮）。
-- 字号只有 11 / 12 / 13 / 15 四档，数字一律等宽。
-- 颜色只做状态：养豆琥珀、赏味绿、衰退红、生豆蓝。大面积永远只有中性灰。
-- 底部操作栏：发丝线上边框 + 中间短竖线分隔两个动作，和 brew-guide 一致。
-- 详情不跳页面，全是 sheet。
-
-## 跑起来
-
-```bash
-brew install xcodegen
-xcodegen generate          # 生成 BeanCard.xcodeproj
-open BeanCard.xcodeproj
-```
-
-或者直接 push，GitHub Actions（`.github/workflows/build-native.yml`）会编译、跑单测，
-并打出未签名 IPA 挂到 Release 上。本机没有 Xcode，所以**编译只能靠 CI 验证**。
-
-## 装到手机上（自签）
-
-1. 打开 <https://github.com/Yan-nian/beancard-native/releases/latest>，下载 `BeanCard-v*-unsigned.ipa`。
-2. Windows 装 [Sideloadly](https://sideloadly.io/)，iPhone 用数据线连上（首次要先在手机上「信任此电脑」）。
-3. 把 ipa 拖进 Sideloadly，Apple ID 填自己的（免费账号即可），点 Start。
-4. 手机上：设置 → 通用 → VPN 与设备管理 → 信任你的开发者证书。
-5. 免费账号签名 **7 天过期**，过期后重复第 3 步；用付费开发者账号则是 1 年。
-
-> 也能用 AltStore / TrollStore（后者需要特定系统版本）。数据都在 App 沙盒里，
-> **重签覆盖安装不会丢数据，删掉 App 会丢**——所以设置页的「导出 JSON」要偶尔点一次。
-
-## 已知限制
-
-- 最低 iOS 17.0（用了 `@Observable` 与 `PhotosPicker`）。
-- 卡片导出走 WebView 截图，2x 输出 1200×1600；3x 打印精度还没做。
-- OCR 只做整张标签，没有透视矫正；标签弯曲或反光时识别率会掉。
-- 五维全为 0 时卡面不画结构块（不编数据），这时卡上会留一块空白。
+1. 前往仓库 Releases 下载最新的 `BeanCard-v0.3.0.<build>-unsigned.ipa`
+2. Windows/Mac 打开 Sideloadly，连线 iPhone，拖入 IPA 并用 Apple ID 签名安装
+3. iPhone：设置 → 通用 → VPN 与设备管理 → 信任证书

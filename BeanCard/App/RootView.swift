@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// 首页就是豆库本身——没有欢迎页、没有仪表盘。
-/// 打开 App 第一眼应该看到自己有哪些豆子，而不是一组统计数字。
+/// 首页直接进入豆库，外观随偏好在浅色 / 深色 / 跟随系统之间平滑切换。
 struct RootView: View {
+    @Environment(BeanStore.self) private var store
+
     var body: some View {
         LibraryView()
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(store.settings.theme.colorScheme)
     }
 }

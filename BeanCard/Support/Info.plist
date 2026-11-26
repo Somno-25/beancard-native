@@ -17,9 +17,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>豆卡</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
@@ -29,14 +29,12 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
 	<key>NSCameraUsageDescription</key>
-	<string>拍生豆标签，识别产地、品种、处理法。</string>
+	<string>扫描生豆袋标签，通过系统 Vision 与本机 AI 识别产地、品种和处理法。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>从相册选标签照片，或者把做好的豆卡存进相册。</string>
+	<string>从相册选择生豆标签或豆袋照片，以及保存生成的豆卡。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>把做好的豆卡保存到相册。</string>
+	<string>把做好的豆卡或热敏豆签保存到相册。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

@@ -1,189 +1,179 @@
 import SwiftUI
-import Photos
 
-/// 卡片预览：唯一带 WebView 的地方，其余全是原生。
-/// 上面切模板和尺寸，下面两个按钮——导出到相册、复制文案。
+/// 全屏沉浸式卡片预览（纯 SwiftUI，零 WKWebView）。
 struct CardPreviewView: View {
     let spec: CardSpec
+    var onStyleChange: ((CardTemplate, CardSize) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var template: CardTemplate
     @State private var size: CardSize
-    @State private var renderer = CardRenderer()
     @State private var busy = false
     @State private var toast: String?
     @State private var errorText: String?
+    @State private var shareURL: URL?
 
-    init(spec: CardSpec) {
+    init(spec: CardSpec,
+         initialTemplate: CardTemplate? = nil,
+         initialSize: CardSize? = nil,
+         onStyleChange: ((CardTemplate, CardSize) -> Void)? = nil) {
         self.spec = spec
-        _template = State(initialValue: spec.style.template)
-        _size = State(initialValue: spec.style.size)
+        self.onStyleChange = onStyleChange
+        _template = State(initialValue: initialTemplate ?? spec.style.template)
+        _size = State(initialValue: initialSize ?? spec.style.size)
     }
 
-    private var request: CardRequest {
-        var style = spec.style
-        style.template = template
-        style.size = size
+    private var activeSpec: CardSpec {
         var s = spec
-        s.style = style
-        return CardRequest(spec: s)
+        s.style = CardStyle(template: template, size: size)
+        return s
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            stage
+            topBar
+            sizeBar
+
+            ScaledCardView(spec: activeSpec)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             actionBar
         }
         .panelBackground()
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast)
-                    .font(Theme.text(12))
+                    .font(Theme.text(12, weight: .medium))
                     .foregroundStyle(Theme.bg)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background(Theme.fg, in: Capsule())
-                    .padding(.top, 54)
+                    .padding(.top, 56)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
+        }
+        .sheet(item: Binding(get: { shareURL.map(ShareItem.init) }, set: { _ in shareURL = nil })) { item in
+            ShareActivitySheet(items: [item.url])
         }
         .alert("出错了", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("好") { errorText = nil }
         } message: {
             Text(errorText ?? "")
         }
-        .task(id: request) {
-            await render()
-        }
     }
 
-    // MARK: 顶部
-
-    private var toolbar: some View {
-        HStack(spacing: 8) {
+    private var topBar: some View {
+        HStack(spacing: 10) {
             SegmentedPicker(items: CardTemplate.allCases,
-                            title: { $0.rawValue.prefix(2).description },
-                            selection: $template)
-                .frame(maxWidth: .infinity)
-
-            SegmentedPicker(items: CardSize.allCases,
                             title: { $0.rawValue },
-                            selection: $size)
-                .frame(width: 132)
+                            selection: Binding(
+                                get: { template },
+                                set: { next in
+                                    template = next
+                                    if next == .thermal && !size.isThermal { size = .thermal50x70 }
+                                    else if next != .thermal && size.isThermal { size = .portrait }
+                                    onStyleChange?(template, size)
+                                }
+                            ))
 
-            Button {
-                dismiss()
-            } label: {
+            Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.fg2)
-                    .padding(6)
+                    .padding(8)
+                    .background(Theme.panel, in: Circle())
             }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.top, 12)
         .padding(.bottom, 8)
     }
 
-    // MARK: 画布
-
-    private var stage: some View {
-        GeometryReader { geo in
-            let ratio = size.pixels.width / size.pixels.height
-            let maxW = geo.size.width - 40
-            let maxH = geo.size.height - 24
-            let w = min(maxW, maxH * ratio)
-            let h = w / ratio
-
-            VStack {
-                Spacer(minLength: 0)
-                CardWebView(renderer: renderer)
-                    .frame(width: w, height: h)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                    .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
-                Spacer(minLength: 0)
+    private var sizeBar: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(CardSize.allCases) { sz in
+                    let on = size == sz
+                    Button {
+                        size = sz
+                        onStyleChange?(template, size)
+                    } label: {
+                        Text(sz.rawValue)
+                            .font(Theme.monoSmall)
+                            .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(on ? Theme.fg : Theme.panel2, in: Capsule())
+                            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 14)
         }
+        .scrollIndicators(.hidden)
     }
 
-    // MARK: 底部
-
+    @MainActor
     private var actionBar: some View {
-        HStack(spacing: 0) {
-            Button {
-                copyCaption()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "doc.on.doc")
-                    Text("复制文案")
-                }
-                .font(Theme.text(12))
-                .foregroundStyle(Theme.fg2)
-                .frame(maxWidth: .infinity)
+        HStack(spacing: 8) {
+            barBtn("存相册", "square.and.arrow.down", primary: true) {
+                Task { await savePNG() }
             }
-            .buttonStyle(.plain)
-
-            Rectangle().fill(Theme.line2).frame(width: 0.5, height: 14)
-
-            Button {
-                Task { await exportPNG() }
-            } label: {
-                HStack(spacing: 5) {
-                    if busy {
-                        ProgressView().controlSize(.mini).tint(Theme.bg)
-                    } else {
-                        Image(systemName: "square.and.arrow.down")
-                    }
-                    Text(busy ? "导出中" : "存到相册")
-                }
-                .font(Theme.text(12, weight: .medium))
-                .foregroundStyle(Theme.bg)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Theme.fg, in: RoundedRectangle(cornerRadius: 7))
+            barBtn("分享", "square.and.arrow.up") {
+                do { shareURL = try CardExporter.writeTempPNG(spec: activeSpec) }
+                catch { errorText = error.localizedDescription }
             }
-            .buttonStyle(.plain)
-            .disabled(busy)
-            .padding(.leading, 10)
-            .frame(maxWidth: .infinity)
+            barBtn("打印 PDF", "printer") {
+                do { try CardExporter.presentAirPrint(spec: activeSpec) }
+                catch { errorText = error.localizedDescription }
+            }
+            barBtn("文案", "doc.on.doc") {
+                UIPasteboard.general.string = activeSpec.caption
+                show("文案已复制")
+            }
         }
-        .frame(height: 52)
+        .disabled(busy)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.line).frame(height: 0.5)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 6)
     }
 
-    // MARK: 动作
-
-    private func render() async {
-        do {
-            _ = try await renderer.render(request)
-        } catch {
-            errorText = error.localizedDescription
+    private func barBtn(_ title: String, _ icon: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 13))
+                Text(title).font(Theme.text(10.5, weight: primary ? .medium : .regular))
+            }
+            .foregroundStyle(primary ? Theme.bg : Theme.fg)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(primary ? Theme.fg : Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(primary ? Color.clear : Theme.line, lineWidth: 0.6))
         }
+        .buttonStyle(.plain)
     }
 
-    private func exportPNG() async {
-        CrashLog.mark("export:png")
+    @MainActor
+    private func savePNG() async {
+        CrashLog.mark("preview:export-png")
         busy = true
         defer { busy = false }
+        guard let img = CardExporter.renderPNG(spec: activeSpec) else {
+            errorText = "图片渲染失败。"
+            return
+        }
         do {
-            _ = try await renderer.render(request)
-            let image = try await renderer.snapshot(size: size, scale: CardStyle.exportScale)
-            try await PhotoSaver.save(image)
+            try await PhotoSaver.save(img)
             show("已存到相册")
         } catch {
             errorText = error.localizedDescription
         }
-    }
-
-    private func copyCaption() {
-        UIPasteboard.general.string = spec.caption
-        show("文案已复制")
     }
 
     private func show(_ text: String) {
@@ -193,26 +183,9 @@ struct CardPreviewView: View {
             withAnimation(.easeIn(duration: 0.2)) { toast = nil }
         }
     }
-}
 
-/// 存相册：只用「添加」权限，不要相册全读权限。
-enum PhotoSaver {
-    static func save(_ image: UIImage) async throws {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else {
-            throw SaverError.denied
-        }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAsset(from: image)
-        }
-    }
-
-    enum SaverError: LocalizedError {
-        case denied
-        var errorDescription: String? {
-            switch self {
-            case .denied: return "没有相册写入权限。去「设置 → 豆卡 → 照片」里打开。"
-            }
-        }
+    private struct ShareItem: Identifiable {
+        let url: URL
+        var id: String { url.absoluteString }
     }
 }

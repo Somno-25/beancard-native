@@ -1,34 +1,35 @@
 import Foundation
-import ImageIO
+import UIKit
 import CoreImage
 import Vision
 
 /// Vision 的文字识别封装。
 ///
-/// 用 `VNRecognizeTextRequest` 而不是 iOS 26 的 `RecognizeDocumentsRequest`：
-/// 前者从 iOS 13 就有，覆盖所有还在用的机器；后者只在最新系统能跑，
-/// 而它带来的「自动矫正透视」收益，我们在拍照那一层用裁剪框补上了。
-///
-/// 识别准确率靠三件事撑着，缺一件都会明显掉：
-/// 1. **先把图放大到 1600px 宽**——生豆标签的字高常常只有 10–20px，
-///    直接喂原图 Vision 会把小字整个漏掉；
-/// 2. **提对比度**——麻袋标签经常是浅底浅字或反光，二值化会把字吃掉，
-///    只做温和的对比度/亮度归一；
-/// 3. **按行聚合**——Vision 会把同一行的中英文切成好几段，
-///    不合并的话「Washed」和「水洗」会各占一行，解析时互相干扰。
+/// 准确率靠四件事撑着：
+/// 1. **先按 EXIF 方向摆正**——iPhone 竖拍 JPEG 往往带着 90° 旋转标记，直接喂 `CGImageSource` 会横着识别并打乱行聚类；
+/// 2. **放大到至少 1600px 宽**——生豆标签小字字高常不足 20px，放大后再识别不易漏字；
+/// 3. **温和提对比度且不做二值化**——反光与折痕二值化会糊成黑块，去色 + 轻度提对比更稳；
+/// 4. **按行聚合**——把同一水平线上的中英碎片拼成完整一行，再交给本地 AI 或规则归位。
 enum VisionOCR {
 
-    /// 识别一张图，返回按阅读顺序拼好的多行文字。
-    ///
-    /// - Parameters:
-    ///   - data: JPEG / PNG / HEIC 的原始字节
-    ///   - languages: 识别语言，中文标签要 `zh-Hans`，英文名靠 `en-US` 兜底
     static func recognize(_ data: Data,
                           languages: [String] = ["zh-Hans", "en-US"]) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
+        guard let uiImage = UIImage(data: data) else {
+            throw OCRError.badImage
+        }
+        return try await recognize(uiImage, languages: languages)
+    }
+
+    static func recognize(_ image: UIImage,
+                          languages: [String] = ["zh-Hans", "en-US"]) async throws -> String {
+        // 先在主/调用侧拿到标准正向 CGImage，避免跨线程反复解析 EXIF
+        guard let prepared = prepare(image) else {
+            throw OCRError.badImage
+        }
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let text = try recognizeSync(data, languages: languages)
+                    let text = try recognizeSync(prepared, languages: languages)
                     continuation.resume(returning: text)
                 } catch {
                     continuation.resume(throwing: error)
@@ -37,31 +38,26 @@ enum VisionOCR {
         }
     }
 
-    // MARK: - 同步实现
+    // MARK: - 同步识别
 
-    private static func recognizeSync(_ data: Data, languages: [String]) throws -> String {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let original = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw OCRError.badImage
-        }
-
-        let prepared = prepare(original)
-
+    private static func recognizeSync(_ cgImage: CGImage, languages: [String]) throws -> String {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate          // 标签字小，必须 accurate
+        request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.recognitionLanguages = languages
-        // 小字也要认：默认阈值会直接丢掉 8pt 以下的字
         request.minimumTextHeight = 0.004
-        // 专有名词纠正：不加这些，「瑰夏」常被纠成「鬼下」
         request.customWords = [
-            "瑰夏", "耶加雪菲", "西达摩", "古吉", "科契尔", "曼特宁", "帕卡马拉",
-            "铁皮卡", "波旁", "卡杜拉", "卡杜艾", "厌氧", "蜜处理", "日晒", "水洗",
-            "Geisha", "Gesha", "Heirloom", "Bourbon", "Typica", "Pacamara",
-            "Yirgacheffe", "Sidamo", "Guji", "Ethiopia", "Colombia", "Panama",
+            "瑰夏", "艺伎", "花魁", "耶加雪菲", "西达摩", "古吉", "科契尔", "班莎", "乌拉嘎",
+            "曼特宁", "帕卡马拉", "铁皮卡", "波旁", "粉红波旁", "粉波旁", "卡杜拉", "卡杜艾",
+            "奇洛索", "原生种", "厌氧日晒", "厌氧水洗", "厌氧", "蜜处理", "黄蜜", "红蜜", "黑蜜",
+            "日晒", "水洗", "湿刨", "二氧化碳浸渍", "生豆商", "含水率",
+            "Geisha", "Gesha", "Heirloom", "Bourbon", "Pink Bourbon", "Typica", "Pacamara",
+            "Caturra", "Catuai", "SL28", "SL34", "Yirgacheffe", "Sidamo", "Guji",
+            "Ethiopia", "Colombia", "Panama", "Costa Rica", "Guatemala", "Kenya",
+            "Boquete", "Huila", "Tarrazu", "Washed", "Natural", "Honey", "Anaerobic",
         ]
 
-        let handler = VNImageRequestHandler(cgImage: prepared, options: [:])
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
             try handler.perform([request])
         } catch {
@@ -69,40 +65,49 @@ enum VisionOCR {
         }
 
         guard let observations = request.results, !observations.isEmpty else { return "" }
-
         return joinRows(observations)
     }
 
-    // MARK: - 预处理
+    // MARK: - 摆正 + 放大 + 温和增强
 
-    /// 放大 + 提对比度。失败就退回原图，宁可少一点增益也不要识别不了。
-    private static func prepare(_ image: CGImage) -> CGImage {
-        let width = image.width
-        // 宽度不足 1600 就放大（最多放大 2 倍，再多只会糊）
-        let scale = min(2.0, max(1.0, 1600.0 / Double(max(width, 1))))
-        let targetW = Int(Double(width) * scale)
-        let targetH = Int(Double(image.height) * scale)
+    private static func prepare(_ image: UIImage) -> CGImage? {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image.cgImage }
 
-        guard let ctx = CGContext(data: nil,
-                                  width: targetW,
-                                  height: targetH,
-                                  bitsPerComponent: 8,
-                                  bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            return image
+        // 限制最终宽度在 1600...2400 之间：小图最多放大 2x，大图适当收束避免内存暴涨
+        let minTarget: CGFloat = 1600
+        let maxTarget: CGFloat = 2400
+        let scale: CGFloat
+        if size.width < minTarget {
+            scale = min(2.0, minTarget / size.width)
+        } else if max(size.width, size.height) > maxTarget {
+            scale = maxTarget / max(size.width, size.height)
+        } else {
+            scale = 1.0
         }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
-        guard let scaled = ctx.makeImage() else { return image }
 
-        // 温和的对比度/亮度归一（不是二值化：反光和褶皱会被吃成黑块）
+        let targetSize = CGSize(width: max(1, (size.width * scale).rounded()),
+                                height: max(1, (size.height * scale).rounded()))
+
+        // 用 UIImage.draw(in:) 一次性解决 EXIF 旋转摆正 + 缩放
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let upright = renderer.image { _ in
+            UIColor.white.setFill()
+            UIRectFill(CGRect(origin: .zero, size: targetSize))
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+
+        guard let scaled = upright.cgImage else { return image.cgImage }
+
         let ci = CIImage(cgImage: scaled)
         guard let filter = CIFilter(name: "CIColorControls") else { return scaled }
         filter.setValue(ci, forKey: kCIInputImageKey)
         filter.setValue(1.12, forKey: kCIInputContrastKey)
         filter.setValue(0.02, forKey: kCIInputBrightnessKey)
-        filter.setValue(0.0, forKey: kCIInputSaturationKey)   // 去色，彩色包装上的字更干净
+        filter.setValue(0.0, forKey: kCIInputSaturationKey)
 
         guard let output = filter.outputImage else { return scaled }
         let context = CIContext(options: [.useSoftwareRenderer: false])
@@ -111,7 +116,6 @@ enum VisionOCR {
 
     // MARK: - 行聚合
 
-    /// 把同一水平线上的碎片合成一行（Vision 常把「YIRGACHEFFE」「KOCHERE」切成两段）。
     private static func joinRows(_ observations: [VNRecognizedTextObservation]) -> String {
         struct Piece { let text: String; let conf: Float; let box: CGRect }
         var pieces: [Piece] = []
@@ -122,7 +126,6 @@ enum VisionOCR {
             pieces.append(Piece(text: best.string, conf: best.confidence, box: ob.boundingBox))
         }
 
-        // 按 y 聚类：中位高差小于 0.6 倍行高就算同一行
         let sorted = pieces.sorted { $0.box.midY > $1.box.midY }
         var rows: [[Piece]] = []
         for p in sorted {
@@ -145,12 +148,11 @@ enum VisionOCR {
             .joined(separator: "\n")
     }
 
-    /// 三个候选里挑一个：先要认得准，再看有没有命中专有名词。
     private static func pick(_ candidates: [VNRecognizedText]) -> VNRecognizedText? {
         guard !candidates.isEmpty else { return nil }
         let known = candidates.filter { c in
             c.string.contains("瑰夏") || c.string.contains("耶加") || c.string.contains("水洗")
-                || c.string.contains("日晒") || c.string.contains("蜜处理")
+                || c.string.contains("日晒") || c.string.contains("蜜处理") || c.string.contains("厌氧")
         }
         if let best = known.max(by: { $0.confidence < $1.confidence }), best.confidence > 0.3 {
             return best

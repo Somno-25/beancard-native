@@ -1,8 +1,7 @@
 name: build-native
 
 # 三件事：编译、单测、打未签名 IPA 并自动发 Release。
-# 本机没有 Xcode，编译只能交给 macOS runner，所以每次 push 都跑一遍。
-# 签名仍在你自己的电脑上做（Sideloadly + Apple ID）。
+# 运行在 macos-26（带 Xcode 26+ SDK），确保 Apple FoundationModels 真正编进包里。
 
 on:
   push:
@@ -18,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
 
     steps:
@@ -33,6 +32,15 @@ jobs:
           echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "tag=v$V.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "版本 v$V · build ${{ github.run_number }}"
+
+      - name: 检查 Xcode 与 iOS SDK
+        id: sdk
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS SDK: $SDK_VER"
+          echo "ios_sdk=$SDK_VER" >> "$GITHUB_OUTPUT"
 
       - name: 装 XcodeGen
         run: brew install xcodegen
@@ -52,7 +60,7 @@ jobs:
 
       - name: 单测
         run: |
-          DEVICE=$(xcrun simctl list devices available | grep -m1 "iPhone 1[5-7]" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          DEVICE=$(xcrun simctl list devices available | grep -m1 "iPhone " | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           echo "simulator: $DEVICE"
           xcodebuild test \
             -project BeanCard.xcodeproj \
@@ -102,11 +110,15 @@ jobs:
           files: "*.ipa"
           fail_on_unmatched_files: true
           body: |
-            **原生版未签名 IPA**：需要自己用 Sideloadly + Apple ID 签名后安装（免费账号 7 天有效）。
+            **豆卡 BeanCard 纯原生未签名 IPA**（使用 Sideloadly + Apple ID 自签安装）。
 
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
-            - 提交：`${{ github.sha }}`
-            - 二进制：arm64，iOS 17+
-            - 与套壳版的区别：界面全是 SwiftUI，只有「预览卡片」那一个界面用 WKWebView 画 SVG
-
-            安装步骤见仓库 README。
+            - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
+            - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
+            - 核心更新（v0.3.0）：
+              - 彻底移除 WKWebView，100% 纯 SwiftUI 渲染三套精品克制豆卡（纸感豆卡 / 深色档案 / 纯黑白热敏豆签）
+              - 支持 3:4、1:1、9:16 电子卡及 50×70mm、40×60mm 热敏贴纸，支持存相册、系统分享与 AirPrint 精确毫米 PDF 打印
+              - 顶部简化为「熟豆 / 生豆」双视图，跟随系统浅色/深色主题，详情页浏览与操作优先
+              - 生豆一键「烘一炉」自动扣库存直跳新熟豆卡；熟豆支持赏味期与一键扣减克数/标记喝完
+              - 接入系统文档扫描自动纠偏、原图留存、修复 OCR EXIF 旋转问题并编译接入苹果本机 AI
+              - 支持自定义风味词、个人烘焙署名及含照片的完整归档备份
