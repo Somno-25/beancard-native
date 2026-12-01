@@ -115,9 +115,8 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.4.0 · 方案 A 原味手账 UI 重构）：
-              - 深度复刻 brew-guide 空气感手账风格：顶部零盒子宽字距纯文字 Tab（熟豆 / 生豆）、列表无分割线 22pt 呼吸间距与 56px 小圆角缩略图右下带描边状态点
-              - 列表与详情支持点击带虚线下划线的剩余克数，原位弹出悬浮扣减浮窗（-15g / -18g / 自定义 / 喝完）
-              - 熟豆与生豆详情页彻底去掉白盒套娃，改为单一连续底面 + 纯文字豆卡切换条 + 左 60pt 标签平铺 + 1em 赏味期微环（FlavorStatusRing）
-              - 全屏统一 brew-guide 标志性渐隐细线居中文字底栏；生豆「烘一炉」升级为底部半高轻抽屉 + 底线大数字输入
-              - 完整保留 v0.3.1 双通道识图（自带 Key 云端 VLM + 零 Key 提示词/JSON 导入 + 离线 Vision 兜底）与浅/深双色跟随系统
+            - 核心更新（v0.5.0 · 硕方 T50 Pro 蓝牙直连打印）：
+              - 内置纯 Swift `CoreBluetooth` 硕方（SUPVAN）T50 / T50 Pro / T50M Pro 蓝牙直连驱动（自动探测 5 组硕方 GATT 服务、128 字节分片写、`7E 5A` 指令/数据帧）
+              - 自研零依赖纯 Swift LZMA1（8KB 字典、无结束标记）压缩引擎，直接把 `50×70mm / 40×60mm` 纯黑白热敏豆签转为 384 dots / 203 DPI 点阵发送出纸
+              - 新增「打印热敏豆签」方案 A 面板：支持扫描连接、打印浓度 1–15、间隙/连续/黑标纸切换、**第三方无芯片纸模式**、水平镜像开关以及可复制的十六进制蓝牙调试日志
+              - 完整保留方案 A 原味手账界面、双通道云端 VLM + 零 Key JSON 识图与浅/深双色跟随系统

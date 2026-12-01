@@ -12,6 +12,7 @@ struct CardPreviewView: View {
     @State private var toast: String?
     @State private var errorText: String?
     @State private var shareURL: URL?
+    @State private var showThermalPrint = false
 
     init(spec: CardSpec,
          initialTemplate: CardTemplate? = nil,
@@ -72,8 +73,8 @@ struct CardPreviewView: View {
                 BrewBottomAction(title: "分享") {
                     Task { @MainActor in share() }
                 },
-                BrewBottomAction(title: "打印 PDF") {
-                    Task { @MainActor in printPDF() }
+                BrewBottomAction(title: "蓝牙打印") {
+                    showThermalPrint = true
                 },
                 BrewBottomAction(title: "文案") {
                     UIPasteboard.general.string = activeSpec.caption
@@ -97,6 +98,11 @@ struct CardPreviewView: View {
         }
         .sheet(item: Binding(get: { shareURL.map(ShareItem.init) }, set: { _ in shareURL = nil })) { item in
             ShareActivitySheet(items: [item.url])
+        }
+        .sheet(isPresented: $showThermalPrint) {
+            ThermalPrintSheet(spec: activeSpec)
+                .presentationBackground(Theme.bg)
+                .presentationDragIndicator(.visible)
         }
         .alert("出错了", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("好") { errorText = nil }

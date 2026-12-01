@@ -35,6 +35,8 @@
 	<string>从相册选择生豆标签或豆袋照片，以及保存生成的豆卡。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>把做好的豆卡或热敏豆签保存到相册。</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>通过低功耗蓝牙直连硕方热敏标签机（如 T50 Pro），直接打印咖啡豆签。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

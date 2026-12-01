@@ -20,6 +20,7 @@ struct RoastedDetailView: View {
     @State private var customConsumeText = ""
     @State private var showEditor = false
     @State private var showFullCard = false
+    @State private var showThermalPrint = false
     @State private var showFullPhoto = false
     @State private var shareURL: URL?
     @State private var busyExport = false
@@ -80,6 +81,13 @@ struct RoastedDetailView: View {
                     applyStyle(template: newTpl, size: newSize)
                 }
                 .presentationBackground(Theme.bg)
+            }
+        }
+        .sheet(isPresented: $showThermalPrint) {
+            if let bean {
+                ThermalPrintSheet(spec: currentSpec(for: bean))
+                    .presentationBackground(Theme.bg)
+                    .presentationDragIndicator(.visible)
             }
         }
         .sheet(isPresented: $showFullPhoto) {
@@ -426,8 +434,8 @@ struct RoastedDetailView: View {
     private func exportBottomActions(for spec: CardSpec) -> [BrewBottomAction] {
         if template == .thermal {
             return [
-                BrewBottomAction(title: "打印贴纸", emphasized: true) {
-                    Task { @MainActor in printPDF(spec) }
+                BrewBottomAction(title: "蓝牙打印", emphasized: true) {
+                    showThermalPrint = true
                 },
                 BrewBottomAction(title: "存黑白图") {
                     Task { await saveToPhotos(spec) }
@@ -449,7 +457,7 @@ struct RoastedDetailView: View {
                 Task { @MainActor in sharePNG(spec) }
             },
             BrewBottomAction(title: "打印") {
-                Task { @MainActor in printPDF(spec) }
+                showThermalPrint = true
             },
             BrewBottomAction(title: "文案") {
                 UIPasteboard.general.string = spec.caption
