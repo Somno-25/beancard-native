@@ -34,21 +34,26 @@ enum CardTemplate: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 输出尺寸：3 种电子分享比例 + 2 种常见热敏贴纸物理尺寸。
+/// 输出尺寸：3 种电子分享比例 + 3 种常见热敏贴纸物理尺寸。
 enum CardSize: String, Codable, CaseIterable, Identifiable {
     case portrait     = "3:4"
     case square       = "1:1"
     case story        = "9:16"
     case thermal50x70 = "50×70mm"
     case thermal40x60 = "40×60mm"
+    case thermal40x30 = "40×30mm"
 
     var id: String { rawValue }
 
     var isThermal: Bool {
         switch self {
-        case .thermal50x70, .thermal40x60: return true
+        case .thermal50x70, .thermal40x60, .thermal40x30: return true
         default: return false
         }
+    }
+
+    var isLandscapeThermal: Bool {
+        self == .thermal40x30
     }
 
     var shortLabel: String {
@@ -58,6 +63,7 @@ enum CardSize: String, Codable, CaseIterable, Identifiable {
         case .story: return "9:16"
         case .thermal50x70: return "50×70"
         case .thermal40x60: return "40×60"
+        case .thermal40x30: return "40×30"
         }
     }
 
@@ -69,6 +75,7 @@ enum CardSize: String, Codable, CaseIterable, Identifiable {
         case .story:        return CGSize(width: 360, height: 640)
         case .thermal50x70: return CGSize(width: 260, height: 364)
         case .thermal40x60: return CGSize(width: 240, height: 360)
+        case .thermal40x30: return CGSize(width: 280, height: 210)
         }
     }
 
@@ -80,6 +87,7 @@ enum CardSize: String, Codable, CaseIterable, Identifiable {
         case .story:        return CGSize(width: 90, height: 160)
         case .thermal50x70: return CGSize(width: 50, height: 70)
         case .thermal40x60: return CGSize(width: 40, height: 60)
+        case .thermal40x30: return CGSize(width: 40, height: 30)
         }
     }
 
@@ -95,10 +103,7 @@ enum CardSize: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .portrait, .square, .story:
             return 3.0
-        case .thermal50x70:
-            // 50mm @ 300dpi ≈ 591px -> 591 / 260 ≈ 2.28 -> 用 3.0 更锐利，热敏 App 缩放更干净
-            return 3.0
-        case .thermal40x60:
+        case .thermal50x70, .thermal40x60, .thermal40x30:
             return 3.0
         }
     }

@@ -337,6 +337,7 @@ struct RoastedDetailView: View {
         case .portrait:     return 315
         case .thermal50x70: return 295
         case .thermal40x60: return 305
+        case .thermal40x30: return 225
         }
     }
 

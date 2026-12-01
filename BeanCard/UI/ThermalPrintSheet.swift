@@ -18,11 +18,11 @@ struct ThermalPrintSheet: View {
     @State private var toast: String?
     @State private var errorText: String?
 
-    private let thermalSizes: [CardSize] = [.thermal50x70, .thermal40x60]
+    private let thermalSizes: [CardSize] = [.thermal40x30, .thermal50x70, .thermal40x60]
 
     init(spec: CardSpec) {
         self.baseSpec = spec
-        let initial: CardSize = spec.style.size.isThermal ? spec.style.size : .thermal50x70
+        let initial: CardSize = spec.style.size.isThermal ? spec.style.size : .thermal40x30
         _labelSize = State(initialValue: initial)
     }
 

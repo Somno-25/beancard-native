@@ -115,8 +115,7 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.5.0 · 硕方 T50 Pro 蓝牙直连打印）：
-              - 内置纯 Swift `CoreBluetooth` 硕方（SUPVAN）T50 / T50 Pro / T50M Pro 蓝牙直连驱动（自动探测 5 组硕方 GATT 服务、128 字节分片写、`7E 5A` 指令/数据帧）
-              - 自研零依赖纯 Swift LZMA1（8KB 字典、无结束标记）压缩引擎，直接把 `50×70mm / 40×60mm` 纯黑白热敏豆签转为 384 dots / 203 DPI 点阵发送出纸
-              - 新增「打印热敏豆签」方案 A 面板：支持扫描连接、打印浓度 1–15、间隙/连续/黑标纸切换、**第三方无芯片纸模式**、水平镜像开关以及可复制的十六进制蓝牙调试日志
-              - 完整保留方案 A 原味手账界面、双通道云端 VLM + 零 Key JSON 识图与浅/深双色跟随系统
+            - 核心更新（v0.5.1 · 新增 40×30mm 横版热敏豆签模板）：
+              - 专为硕方 T50 Pro 附赠的 **40×30mm** 矮幅横版贴纸定制紧凑 1-bit 高对比排版（320×240 dots @ 203 DPI），蓝牙直打面板默认首选项即 `40×30mm`
+              - 同时保留 `50×70mm`、`40×60mm` 竖版热敏豆签与纯 Swift `CoreBluetooth` 硕方 T50 Pro 蓝牙直连（8KB LZMA1 + 第三方无芯片纸模式 + 通信日志）
+              - 完整保留方案 A 原味手账界面与双通道云端 VLM + 零 Key JSON 识图

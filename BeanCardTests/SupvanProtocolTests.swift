@@ -118,4 +118,32 @@ final class SupvanProtocolTests: XCTestCase {
             XCTAssertEqual(restored.count % SupvanProtocol.printBufSize, 0)
         }
     }
+
+    @MainActor
+    func testCompact40x30LandscapeStickerJob() throws {
+        var bean = RoastedBean()
+        bean.name = "花魁 8.0 日晒"
+        bean.country = "埃塞俄比亚"
+        bean.region = "古吉"
+        bean.process = "日晒"
+        bean.variety = "74110"
+        bean.altitude = "2,150 m"
+        bean.weightGrams = 150
+        bean.flavors = ["草莓", "百香果", "甜橙"]
+
+        let spec = CardSpec(roasted: bean,
+                            roasterSignature: "自烘",
+                            style: CardStyle(template: .thermal, size: .thermal40x30))
+        let img = try XCTUnwrap(CardExporter.renderPNG(spec: spec))
+        let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: img, widthMm: 40, lengthMm: 30))
+        XCTAssertEqual(lines.count, 30 * 8 * 48)
+
+        let buffers = SupvanProtocol.buildPrintBuffers(lines: lines, density: 8, paperType: .gap, printEnd: true)
+        let job = SupvanProtocol.packJob(buffers: buffers, maxGroup: 4)
+        XCTAssertFalse(job.chunks.isEmpty)
+        for chunk in job.chunks {
+            XCTAssertLessThanOrEqual(chunk.count, SupvanProtocol.maxCompressedBlock)
+            XCTAssertNotNil(SupvanLZMA.decompressAlone(chunk))
+        }
+    }
 }
