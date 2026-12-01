@@ -359,7 +359,7 @@ final class StoreTests: XCTestCase {
         let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: thermalImg, widthMm: 40, lengthMm: 30))
         let buffers = SupvanProtocol.buildPrintBuffers(lines: lines, density: 8, paperType: .gap, printEnd: true)
         let job = SupvanProtocol.packJob(buffers: buffers, maxGroup: 4)
-        XCTAssertFalse(job.isEmpty)
+        XCTAssertFalse(job.chunks.isEmpty)
 
         // 拼配熟豆豆卡
         var blend = RoastedBean()
