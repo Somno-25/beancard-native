@@ -52,16 +52,16 @@ struct BeanDatabase: Codable, Equatable {
         return roasted.first { $0.id == id }
     }
 
-    /// 某支生豆还剩多少克。没有烘焙记录就返回买入总量。
+    /// 某支生豆还剩多少克（同时统计单品烘焙与拼配烘焙中的消耗）。
     func greenRemaining(_ greenID: UUID) -> Double {
         guard let g = green(id: greenID) else { return 0 }
-        let used = roasts.filter { $0.greenID == greenID }.reduce(0) { $0 + $1.inputGrams }
+        let used = roasts.reduce(0.0) { $0 + $1.gramsUsed(ofGreen: greenID) }
         return max(0, g.weightGrams - used)
     }
 
-    /// 某支生豆的所有烘焙记录（最新在前）。
+    /// 某支生豆参与的所有烘焙记录（含单品与拼配，最新在前）。
     func roasts(ofGreen id: UUID) -> [RoastBatch] {
-        roasts.filter { $0.greenID == id }
+        roasts.filter { $0.gramsUsed(ofGreen: id) > 0 || $0.greenID == id }
             .sorted { $0.roastDate > $1.roastDate }
     }
 
@@ -70,9 +70,9 @@ struct BeanDatabase: Codable, Equatable {
         roasts.first { $0.roastedID == id }
     }
 
-    /// 某支生豆烘过几次。
+    /// 某支生豆烘过几次（含拼配）。
     func roastCount(ofGreen id: UUID) -> Int {
-        roasts.filter { $0.greenID == id }.count
+        roasts(ofGreen: id).count
     }
 
     /// 熟豆列表默认排序：在喝的在前、已喝完沉底；组内按烘焙日期新到旧。
@@ -129,11 +129,24 @@ struct BeanDatabase: Codable, Equatable {
             if let gid = db.roasted[i].greenID, !greenIDs.contains(gid) {
                 db.roasted[i].greenID = nil
             }
+            for j in db.roasted[i].components.indices {
+                if let gid = db.roasted[i].components[j].greenID, !greenIDs.contains(gid) {
+                    db.roasted[i].components[j].greenID = nil
+                }
+            }
         }
         let roastedIDs = Set(db.roasted.map(\.id))
         for i in db.roasts.indices {
             if let rid = db.roasts[i].roastedID, !roastedIDs.contains(rid) {
                 db.roasts[i].roastedID = nil
+            }
+            if let gid = db.roasts[i].greenID, !greenIDs.contains(gid) {
+                db.roasts[i].greenID = nil
+            }
+            for j in db.roasts[i].inputs.indices {
+                if let gid = db.roasts[i].inputs[j].greenID, !greenIDs.contains(gid) {
+                    db.roasts[i].inputs[j].greenID = nil
+                }
             }
         }
 

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 极速「烘一炉」半高抽屉（方案 A 第三屏）：
-/// 直接在生豆列表上轻盈滑出——选烘焙度 + 底线数字填出入豆重 → 失重与成本实时计算 → 底部柔和胶囊确认并直跳豆卡。
+/// 极速「烘一炉」半高抽屉（支持单品 & 拼配双模式）：
+/// - 单品：选烘焙度 + 底线数字填出入豆重 → 一键入库出豆卡；
+/// - 拼配：选 2–4 支生豆各自填克数，实时算出配比 %、总入豆、预估出豆、失重率与加权成本，提交原子扣减所有生豆余量。
 struct RoastEditor: View {
     @Environment(BeanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +11,21 @@ struct RoastEditor: View {
     var presetGreenID: UUID?
     var onCreated: ((UUID) -> Void)? = nil
 
+    enum Mode: String, CaseIterable, Identifiable {
+        case single = "单品"
+        case blend  = "拼配"
+        var id: String { rawValue }
+    }
+
+    struct BlendRowDraft: Identifiable {
+        let id = UUID()
+        var greenID: UUID?
+        var gramsText: String
+    }
+
+    @State private var mode: Mode = .single
     @State private var greenID: UUID?
+    @State private var blendRows: [BlendRowDraft] = []
     @State private var roastDate = Date()
     @State private var level: RoastLevel = .light
     @State private var inputText = "200"
@@ -23,52 +38,122 @@ struct RoastEditor: View {
     @State private var showDeleteConfirm = false
     @State private var showMore = false
 
-    private var inputGrams: Double { Double(inputText) ?? 0 }
+    private var green: GreenBean? { store.green(greenID) }
+
+    private var inputGrams: Double {
+        if mode == .blend && batchID == nil {
+            return blendRows.reduce(0) { $0 + (Double($1.gramsText) ?? 0) }
+        }
+        return Double(inputText) ?? 0
+    }
+
     private var outputGrams: Double { Double(outputText) ?? 0 }
+
     private var loss: Double? {
         guard inputGrams > 0, outputGrams > 0 else { return nil }
         return (inputGrams - outputGrams) / inputGrams
     }
 
-    private var green: GreenBean? { store.green(greenID) }
+    /// 熟豆每公斤折算成本（拼配自动按各支生豆单价加权）。
+    private var roastedCostPerKg: Double? {
+        guard outputGrams > 0 else { return nil }
+        if mode == .blend && batchID == nil {
+            let valid = resolvedBlendItems
+            let priced = valid.filter { $0.green.pricePerKg > 0 && $0.grams > 0 }
+            guard !priced.isEmpty else { return nil }
+            let totalCost = priced.reduce(0.0) { $0 + $1.green.pricePerKg * $1.grams / 1000.0 }
+            return totalCost / (outputGrams / 1000.0)
+        }
+        guard let g = green, g.pricePerKg > 0, inputGrams > 0 else { return nil }
+        return g.pricePerKg * inputGrams / outputGrams
+    }
+
+    private var resolvedBlendItems: [(green: GreenBean, grams: Double)] {
+        blendRows.compactMap { row in
+            guard let g = store.green(row.greenID), let grams = Double(row.gramsText), grams > 0 else { return nil }
+            return (g, grams)
+        }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                // 顶部极轻拖拽条
                 Capsule()
                     .fill(Theme.line2)
                     .frame(width: 34, height: 4)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
 
-                // 标题与「更多设置」轻切换
+                // 顶部：标题 + 单品/拼配轻切换 + 更多设置
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(batchID == nil
-                             ? "烘一炉 · \(green?.displayTitle ?? "选择生豆")"
-                             : "编辑烘焙记录")
-                            .font(Theme.text(14.5, weight: .semibold))
-                            .foregroundStyle(Theme.fg)
-                            .lineLimit(1)
-                        if let g = green {
-                            Text("生豆余量 \(Int(store.remaining(ofGreen: g.id)))g · \(CardSpec.dayFormatter.string(from: roastDate))")
+                        if batchID != nil {
+                            Text("编辑烘焙记录")
+                                .font(Theme.text(14.5, weight: .semibold))
+                                .foregroundStyle(Theme.fg)
+                        } else if mode == .blend {
+                            Text("拼配烘焙")
+                                .font(Theme.text(14.5, weight: .semibold))
+                                .foregroundStyle(Theme.fg)
+                            Text("总入豆 \(Int(inputGrams))g · \(CardSpec.dayFormatter.string(from: roastDate))")
                                 .font(Theme.monoSmall)
                                 .foregroundStyle(Theme.fg3)
+                        } else {
+                            Text("烘一炉 · \(green?.displayTitle ?? "选择生豆")")
+                                .font(Theme.text(14.5, weight: .semibold))
+                                .foregroundStyle(Theme.fg)
+                                .lineLimit(1)
+                            if let g = green {
+                                Text("生豆余量 \(Int(store.remaining(ofGreen: g.id)))g · \(CardSpec.dayFormatter.string(from: roastDate))")
+                                    .font(Theme.monoSmall)
+                                    .foregroundStyle(Theme.fg3)
+                            }
                         }
                     }
+
                     Spacer()
+
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) { showMore.toggle() }
                     } label: {
-                        Text(showMore ? "收起" : "更多设置 ›")
+                        Text(showMore ? "收起" : "更多 ›")
                             .font(Theme.text(11.5))
                             .foregroundStyle(Theme.fg3)
                     }
                     .buttonStyle(.plain)
                 }
 
-                // 烘焙度小圆角平铺按钮（方案 A 风格）
+                // 单品 | 拼配 轻切换（仅新建时显示）
+                if batchID == nil {
+                    HStack(spacing: 18) {
+                        ForEach(Mode.allCases) { m in
+                            let on = mode == m
+                            Button {
+                                switchMode(to: m)
+                            } label: {
+                                Text(m.rawValue)
+                                    .font(Theme.text(12.5, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? Theme.fg : Theme.fg3)
+                                    .padding(.bottom, 4)
+                                    .overlay(alignment: .bottom) {
+                                        if on { Rectangle().fill(Theme.fg).frame(height: 1.5) }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                        if mode == .blend {
+                            Text("多支生豆同步扣库存")
+                                .font(Theme.text(11))
+                                .foregroundStyle(Theme.fg3)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Theme.line).frame(height: 0.5)
+                    }
+                }
+
+                // 烘焙度
                 VStack(alignment: .leading, spacing: 7) {
                     Text("烘焙度")
                         .font(Theme.text(11, weight: .medium))
@@ -90,31 +175,33 @@ struct RoastEditor: View {
                     }
                 }
 
-                // 底线数字输入：入豆生重 / 出豆熟重
-                HStack(spacing: 16) {
-                    underlineGramField(label: "入豆生重", text: $inputText, highlighted: false) { newInput in
-                        guard !outputEditedManually, let val = Double(newInput), val > 0 else { return }
-                        outputText = String(Int((val * 0.85).rounded()))
-                    }
-                    underlineGramField(label: "出豆熟重", text: $outputText, highlighted: true) { _ in
-                        outputEditedManually = true
+                // 投料与出豆（单品 vs 拼配）
+                if mode == .blend && batchID == nil {
+                    blendSection
+                } else {
+                    HStack(spacing: 16) {
+                        underlineGramField(label: "入豆生重", text: $inputText, highlighted: false) { newInput in
+                            guard !outputEditedManually, let val = Double(newInput), val > 0 else { return }
+                            outputText = String(Int((val * 0.85).rounded()))
+                        }
+                        underlineGramField(label: "出豆熟重", text: $outputText, highlighted: true) { _ in
+                            outputEditedManually = true
+                        }
                     }
                 }
 
-                // 轻灰单行失重与成本条
+                // 失重与成本条
                 HStack {
                     HStack(spacing: 4) {
-                        Text("失重")
-                            .foregroundStyle(Theme.fg2)
+                        Text("失重").foregroundStyle(Theme.fg2)
                         Text(loss.map { String(format: "%.1f%%", $0 * 100) } ?? "—")
                             .fontWeight(.semibold)
                             .foregroundStyle(lossColor)
-                        Text("· \(lossShortHint)")
-                            .foregroundStyle(Theme.fg3)
+                        Text("· \(lossShortHint)").foregroundStyle(Theme.fg3)
                     }
                     Spacer()
-                    if let g = green, g.pricePerKg > 0, outputGrams > 0 {
-                        Text("熟豆 ¥\(Int(g.pricePerKg * inputGrams / outputGrams))/kg")
+                    if let costKg = roastedCostPerKg {
+                        Text("熟豆 ¥\(Int(costKg))/kg")
                             .foregroundStyle(Theme.fg2)
                     }
                 }
@@ -123,10 +210,10 @@ struct RoastEditor: View {
                 .padding(.vertical, 9)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
 
-                // 展开更多（换生豆 / 日期 / 改名 / 机台备注）
+                // 更多设置（日期、自定义熟豆名、烘焙机、备注）
                 if showMore {
                     VStack(alignment: .leading, spacing: 12) {
-                        if store.greens.count > 1 && batchID == nil {
+                        if mode == .single && store.greens.count > 1 && batchID == nil {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("切换生豆").font(Theme.text(11)).foregroundStyle(Theme.fg3)
                                 Menu {
@@ -161,9 +248,9 @@ struct RoastEditor: View {
                         }
 
                         if batchID == nil {
-                            FieldRow(label: "熟豆名（留空默认用生豆名）",
+                            FieldRow(label: mode == .blend ? "拼配熟豆名（可空，默认自动命名）" : "熟豆名（留空默认用生豆名）",
                                      text: $roastedName,
-                                     placeholder: green?.displayTitle ?? "")
+                                     placeholder: mode == .blend ? "例如 意式均衡拼配" : (green?.displayTitle ?? ""))
                         }
                         FieldRow(label: "烘焙机", text: $machine, placeholder: "例如 KALEIDO M10")
                         FieldRow(label: "曲线备注", text: $notes, placeholder: "一爆时间、发展率…")
@@ -171,7 +258,7 @@ struct RoastEditor: View {
                     .padding(.top, 2)
                 }
 
-                // 底部按钮对（取消 / 入库并生成豆卡）
+                // 底部按钮对
                 HStack(spacing: 10) {
                     Button { dismiss() } label: {
                         Text("取消")
@@ -182,10 +269,10 @@ struct RoastEditor: View {
                             .background(Theme.panel, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .frame(maxWidth: 112)
+                    .frame(maxWidth: 106)
 
                     Button { save() } label: {
-                        Text(batchID == nil ? "入库并生成豆卡" : "保存修改")
+                        Text(batchID == nil ? (mode == .blend ? "拼配入库并出豆卡" : "入库并生成豆卡") : "保存修改")
                             .font(Theme.text(12.5, weight: .medium))
                             .foregroundStyle(canSave ? Theme.bg : Theme.fg3)
                             .frame(maxWidth: .infinity)
@@ -220,7 +307,7 @@ struct RoastEditor: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("产出的熟豆会保留，生豆余量会随之恢复。")
+            Text("产出的熟豆会保留，相关生豆余量会随之恢复。")
         }
         .task {
             guard !loaded else { return }
@@ -243,8 +330,167 @@ struct RoastEditor: View {
         }
     }
 
+    // MARK: 拼配投料区
+
+    private var blendSection: some View {
+        let total = max(1, inputGrams)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("拼配生豆投料")
+                    .font(Theme.text(11, weight: .medium))
+                    .foregroundStyle(Theme.fg3)
+                Spacer()
+                if blendRows.count < 4 && store.greens.count > blendRows.count {
+                    Button {
+                        addBlendRow()
+                    } label: {
+                        Text("＋ 添加生豆")
+                            .font(Theme.text(11.5, weight: .medium))
+                            .foregroundStyle(Theme.fg2)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if store.greens.count < 2 {
+                Text("生豆库里目前不足 2 支生豆，请先多录入一支生豆后再拼配。")
+                    .font(Theme.text(11.5))
+                    .foregroundStyle(Theme.amber)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+            } else {
+                ForEach($blendRows) { $row in
+                    let g = store.green(row.greenID)
+                    let val = Double(row.gramsText) ?? 0
+                    let pct = inputGrams > 0 ? Int((val / total * 100).rounded()) : 0
+
+                    HStack(spacing: 8) {
+                        Menu {
+                            ForEach(store.greens) { candidate in
+                                Button("\(candidate.displayTitle) · 剩 \(Int(store.remaining(ofGreen: candidate.id)))g") {
+                                    row.greenID = candidate.id
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(g?.displayTitle ?? "选生豆")
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(Theme.fg3)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 8)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+                        }
+
+                        HStack(spacing: 2) {
+                            TextField("0", text: $row.gramsText)
+                                .font(Theme.mono)
+                                .foregroundStyle(Theme.fg)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 46)
+                                .onChange(of: row.gramsText) { _, newValue in
+                                    let cleaned = newValue.filter { $0.isNumber }
+                                    if cleaned != newValue { row.gramsText = cleaned }
+                                    syncBlendOutputEstimate()
+                                }
+                            Text("g").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+
+                        Text("\(pct)%")
+                            .font(Theme.monoSmall)
+                            .foregroundStyle(Theme.fg3)
+                            .frame(width: 34, alignment: .trailing)
+
+                        if blendRows.count > 2 {
+                            Button {
+                                blendRows.removeAll { $0.id == row.id }
+                                syncBlendOutputEstimate()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Theme.fg3)
+                                    .padding(4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // 拼配总入豆 + 出豆熟重
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("总入豆生重")
+                            .font(Theme.text(11))
+                            .foregroundStyle(Theme.fg3)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("\(Int(inputGrams))")
+                                .font(.system(size: 20, weight: .medium).monospacedDigit())
+                                .foregroundStyle(Theme.fg2)
+                            Text("g").font(Theme.text(12)).foregroundStyle(Theme.fg3)
+                        }
+                        .padding(.bottom, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Theme.line).frame(height: 0.8)
+                        }
+                    }
+
+                    underlineGramField(label: "出豆熟重", text: $outputText, highlighted: true) { _ in
+                        outputEditedManually = true
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
     private var canSave: Bool {
-        batchID != nil || (green != nil && inputGrams > 0 && outputGrams > 0)
+        if batchID != nil { return true }
+        if mode == .blend {
+            return resolvedBlendItems.count >= 2 && inputGrams > 0 && outputGrams > 0
+        }
+        return green != nil && inputGrams > 0 && outputGrams > 0
+    }
+
+    private func switchMode(to next: Mode) {
+        withAnimation(.easeOut(duration: 0.14)) {
+            mode = next
+            if next == .blend && blendRows.isEmpty {
+                let firstID = greenID ?? store.greens.first?.id
+                let secondID = store.greens.first(where: { $0.id != firstID })?.id
+                blendRows = [
+                    BlendRowDraft(greenID: firstID, gramsText: "120"),
+                    BlendRowDraft(greenID: secondID, gramsText: "80"),
+                ]
+                outputEditedManually = false
+                syncBlendOutputEstimate()
+            }
+        }
+    }
+
+    private func addBlendRow() {
+        let usedIDs = Set(blendRows.compactMap(\.greenID))
+        let nextGreen = store.greens.first(where: { !usedIDs.contains($0.id) }) ?? store.greens.first
+        blendRows.append(BlendRowDraft(greenID: nextGreen?.id, gramsText: "50"))
+        syncBlendOutputEstimate()
+    }
+
+    private func syncBlendOutputEstimate() {
+        guard !outputEditedManually else { return }
+        let total = blendRows.reduce(0.0) { $0 + (Double($1.gramsText) ?? 0) }
+        if total > 0 {
+            outputText = String(Int((total * 0.85).rounded()))
+        }
     }
 
     private func applySuggestedWeights(for gid: UUID) {
@@ -308,7 +554,7 @@ struct RoastEditor: View {
     }
 
     private func save() {
-        CrashLog.mark("save:roast")
+        CrashLog.mark("save:roast \(mode.rawValue)")
         if let batchID {
             store.updateRoast(batchID) { b in
                 b.roastDate = roastDate
@@ -322,18 +568,31 @@ struct RoastEditor: View {
             return
         }
 
-        guard let green else { return }
-        let bean = store.commitRoast(green: green,
-                                     roastDate: roastDate,
-                                     level: level,
-                                     inputGrams: inputGrams,
-                                     outputGrams: outputGrams,
-                                     roastedName: roastedName,
-                                     machine: machine,
-                                     notes: notes)
+        let created: RoastedBean
+        if mode == .blend {
+            let items = resolvedBlendItems
+            guard items.count >= 2 else { return }
+            created = store.commitBlendRoast(items: items,
+                                             roastDate: roastDate,
+                                             level: level,
+                                             outputGrams: outputGrams,
+                                             roastedName: roastedName,
+                                             machine: machine,
+                                             notes: notes)
+        } else {
+            guard let green else { return }
+            created = store.commitRoast(green: green,
+                                        roastDate: roastDate,
+                                        level: level,
+                                        inputGrams: inputGrams,
+                                        outputGrams: outputGrams,
+                                        roastedName: roastedName,
+                                        machine: machine,
+                                        notes: notes)
+        }
         dismiss()
         if let onCreated {
-            DispatchQueue.main.async { onCreated(bean.id) }
+            DispatchQueue.main.async { onCreated(created.id) }
         }
     }
 }

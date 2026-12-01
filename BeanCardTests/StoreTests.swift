@@ -263,4 +263,138 @@ final class StoreTests: XCTestCase {
             XCTAssertGreaterThan(pdf?.count ?? 0, 500)
         }
     }
+
+    func testBlendRoastDeductsMultipleGreensAndWeightedCost() throws {
+        let store = BeanStore(file: tempFile)
+        var g1 = GreenBean()
+        g1.name = "巴西喜拉多"
+        g1.country = "巴西"
+        g1.process = "日晒"
+        g1.weightGrams = 1000
+        g1.pricePerKg = 100
+        g1.flavors = ["黑巧", "榛果"]
+        store.addGreen(g1)
+
+        var g2 = GreenBean()
+        g2.name = "埃塞耶加"
+        g2.country = "埃塞俄比亚"
+        g2.process = "水洗"
+        g2.weightGrams = 500
+        g2.pricePerKg = 200
+        g2.flavors = ["茉莉", "柑橘"]
+        store.addGreen(g2)
+
+        // 120g @ ¥100/kg (¥12) + 80g @ ¥200/kg (¥16) = ¥28 total -> 170g output -> ¥164.7059/kg
+        let blend = store.commitBlendRoast(
+            items: [(g1, 120), (g2, 80)],
+            roastDate: Date(),
+            level: .mediumDark,
+            outputGrams: 170,
+            roastedName: "意式一号拼配"
+        )
+
+        XCTAssertTrue(blend.isBlend)
+        XCTAssertEqual(blend.components.count, 2)
+        XCTAssertEqual(blend.components[0].percentage, 60)
+        XCTAssertEqual(blend.components[1].percentage, 40)
+        XCTAssertTrue(blend.originLine.contains("60%"))
+        XCTAssertTrue(blend.originLine.contains("40%"))
+
+        // 两支生豆库存均需原子扣减
+        XCTAssertEqual(store.remaining(ofGreen: g1.id), 880, accuracy: 0.001)
+        XCTAssertEqual(store.remaining(ofGreen: g2.id), 420, accuracy: 0.001)
+        XCTAssertEqual(store.roasts(ofGreen: g1.id).count, 1)
+        XCTAssertEqual(store.roasts(ofGreen: g2.id).count, 1)
+
+        // 加权成本校验
+        let batch = try XCTUnwrap(store.roasts.first)
+        XCTAssertTrue(batch.isBlend)
+        XCTAssertEqual(batch.gramsUsed(ofGreen: g1.id), 120, accuracy: 0.001)
+        XCTAssertEqual(batch.gramsUsed(ofGreen: g2.id), 80, accuracy: 0.001)
+        XCTAssertEqual(batch.cost ?? 0, 28.0, accuracy: 0.001)
+        XCTAssertEqual(batch.costPerKgRoasted ?? 0, 28.0 / 0.17, accuracy: 0.01)
+
+        // 删掉其中一支生豆：拼配熟豆与烘焙记录保留，仅对应外键置空
+        store.deleteGreen(g1.id)
+        XCTAssertEqual(store.roasted.count, 1)
+        XCTAssertNil(store.roasted[0].components[0].greenID)
+        XCTAssertEqual(store.roasted[0].components[1].greenID, g2.id)
+        XCTAssertNil(store.roasts[0].inputs[0].greenID)
+        XCTAssertEqual(store.roasts[0].inputs[1].greenID, g2.id)
+    }
+
+    @MainActor
+    func testGreenBeanCardAndBlendCardRender() throws {
+        let store = BeanStore(file: tempFile)
+        var green = GreenBean()
+        green.name = "哥伦比亚 粉红波旁"
+        green.nameEn = "COLOMBIA PINK BOURBON"
+        green.country = "哥伦比亚"
+        green.region = "乌伊拉"
+        green.process = "厌氧水洗"
+        green.variety = "粉红波旁"
+        green.altitude = "1,850 m"
+        green.weightGrams = 1000
+        green.moisture = "10.8%"
+        green.density = "712 g/L"
+        green.importer = "生豆商A"
+        green.cropYear = "2026"
+        green.flavors = ["西柚", "白花", "红茶"]
+        store.addGreen(green)
+
+        for tpl in CardTemplate.allCases {
+            let sz: CardSize = (tpl == .thermal) ? .thermal40x30 : .portrait
+            let spec = store.cardSpec(for: green, style: CardStyle(template: tpl, size: sz))
+            XCTAssertTrue(spec.isGreenBean)
+            XCTAssertEqual(spec.defaultHeaderTitle, "GREEN BEAN")
+            let png = CardExporter.renderPNG(spec: spec)
+            XCTAssertNotNil(png, "生豆模板 \(tpl.rawValue) 渲染 PNG 不应为空")
+            let pdf = CardExporter.renderPDF(spec: spec)
+            XCTAssertNotNil(pdf, "生豆模板 \(tpl.rawValue) 渲染 PDF 不应为空")
+        }
+
+        // 验证 40×30mm 生豆热敏贴纸可直接生成硕方 T50 Pro 打印作业
+        let thermalSpec = store.cardSpec(for: green, style: CardStyle(template: .thermal, size: .thermal40x30))
+        let thermalImg = try XCTUnwrap(CardExporter.renderPNG(spec: thermalSpec))
+        let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: thermalImg, widthMm: 40, lengthMm: 30))
+        let buffers = SupvanProtocol.buildPrintBuffers(lines: lines, density: 8, paperType: .gap, printEnd: true)
+        let job = SupvanProtocol.packJob(buffers: buffers, maxGroup: 4)
+        XCTAssertFalse(job.isEmpty)
+
+        // 拼配熟豆豆卡
+        var blend = RoastedBean()
+        blend.isBlend = true
+        blend.name = "冬日暖阳拼配"
+        blend.level = .medium
+        blend.weightGrams = 250
+        blend.components = [
+            BlendComponent(name: "巴西", origin: "巴西", grams: 150, percentage: 60),
+            BlendComponent(name: "耶加", origin: "埃塞", grams: 100, percentage: 40)
+        ]
+        let blendSpec = CardSpec(roasted: blend, style: CardStyle(template: .paper, size: .portrait))
+        XCTAssertTrue(blendSpec.isBlend)
+        XCTAssertEqual(blendSpec.defaultHeaderTitle, "HOUSE BLEND")
+        XCTAssertNotNil(CardExporter.renderPNG(spec: blendSpec))
+    }
+
+    func testV05SettingsBackwardCompat() throws {
+        // 模拟 v0.5.x 磁盘设置 JSON：缺少 thermalPrint 字段
+        let legacySettings = """
+        {
+          "theme": "深色",
+          "roasterSignature": "自烘小馆",
+          "defaultTemplate": "纸感豆卡",
+          "defaultSize": "竖版 4:5",
+          "defaultBrewGrams": 16
+        }
+        """
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(legacySettings.utf8))
+        XCTAssertEqual(decoded.theme, .dark)
+        XCTAssertEqual(decoded.roasterSignature, "自烘小馆")
+        XCTAssertEqual(decoded.defaultBrewGrams, 16, accuracy: 0.001)
+        XCTAssertEqual(decoded.thermalPrint.defaultLabelSize, .thermal40x30)
+        XCTAssertEqual(decoded.thermalPrint.density, 8)
+        XCTAssertTrue(decoded.thermalPrint.ignoreNoChip)
+        XCTAssertTrue(decoded.thermalPrint.mirrorHead)
+    }
 }

@@ -1,14 +1,52 @@
 import Foundation
 
-/// 熟豆：烘完之后真正用来日常追踪赏味期、记录消耗并出卡的那一支。
-///
-/// 产地信息可以从生豆继承（`greenID`），但母本仍存在自己身上：
-/// 允许同一支生豆烘两锅、写成不同的风味描述，也允许脱离生豆单独建（买来的熟豆）。
+/// 拼配熟豆的单个成分（既可由拼配烘焙自动生成，也可在熟豆编辑页手填）。
+struct BlendComponent: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var greenID: UUID? = nil
+    var name: String = ""
+    var origin: String = ""
+    var process: String = ""
+    var variety: String = ""
+    var grams: Double = 0
+    var percentage: Int = 0
+
+    init(id: UUID = UUID(),
+         greenID: UUID? = nil,
+         name: String = "",
+         origin: String = "",
+         process: String = "",
+         variety: String = "",
+         grams: Double = 0,
+         percentage: Int = 0) {
+        self.id = id
+        self.greenID = greenID
+        self.name = name
+        self.origin = origin
+        self.process = process
+        self.variety = variety
+        self.grams = grams
+        self.percentage = percentage
+    }
+
+    var displayLabel: String {
+        let title = !name.isEmpty ? name : origin
+        if percentage > 0 { return "\(title) \(percentage)%" }
+        if grams > 0 { return "\(title) \(Int(grams))g" }
+        return title
+    }
+}
+
+/// 熟豆：烘完之后真正用来日常追踪赏味期、记录消耗并出卡的那一支（支持单品与拼配）。
 struct RoastedBean: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
 
     var greenID: UUID?
     var greenName: String = ""
+
+    /// 是否为拼配豆及其配方成分列表。
+    var isBlend: Bool = false
+    var components: [BlendComponent] = []
 
     var name: String = ""
     var nameEn: String = ""
@@ -23,15 +61,15 @@ struct RoastedBean: Codable, Identifiable, Hashable {
     var roastDate: Date = Date()
     var weightGrams: Double = 0
     var remainingGrams: Double = 0
-    var isFinished: Bool = false       // 显式「已喝完」状态，即使没填净重也能标记
+    var isFinished: Bool = false
     var price: Double = 0
-    var score: Double = 0              // SCA 分数，0 表示没打
+    var score: Double = 0
 
-    var flavors: [String] = []         // 最多 5 个（版式硬限制，支持自定义风味词）
+    var flavors: [String] = []
     var dims: BeanDims = BeanDims()
-    var story: String = ""             // 卡面上那句小字
+    var story: String = ""
 
-    var photoFile: String? = nil       // 熟豆独立配图；nil 时自动回退到关联生豆的标签图
+    var photoFile: String? = nil
     var preferredTemplate: CardTemplate? = nil
     var preferredSize: CardSize? = nil
 
@@ -42,7 +80,8 @@ struct RoastedBean: Codable, Identifiable, Hashable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case id, greenID, greenName, name, nameEn, country, region, farm, altitude, variety, process
+        case id, greenID, greenName, isBlend, components
+        case name, nameEn, country, region, farm, altitude, variety, process
         case level, roastDate, weightGrams, remainingGrams, isFinished, price, score
         case flavors, dims, story, photoFile, preferredTemplate, preferredSize, notes, createdAt, updatedAt
     }
@@ -52,6 +91,8 @@ struct RoastedBean: Codable, Identifiable, Hashable {
         id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         greenID = try? c.decodeIfPresent(UUID.self, forKey: .greenID)
         greenName = (try? c.decodeIfPresent(String.self, forKey: .greenName)) ?? ""
+        components = (try? c.decodeIfPresent([BlendComponent].self, forKey: .components)) ?? []
+        isBlend = (try? c.decodeIfPresent(Bool.self, forKey: .isBlend)) ?? (components.count > 1)
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         nameEn = (try? c.decodeIfPresent(String.self, forKey: .nameEn)) ?? ""
         country = (try? c.decodeIfPresent(String.self, forKey: .country)) ?? ""
@@ -85,20 +126,21 @@ struct RoastedBean: Codable, Identifiable, Hashable {
     var displayTitle: String {
         if !name.isEmpty { return name }
         if !nameEn.isEmpty { return nameEn }
-        return "未命名熟豆"
+        return isBlend ? "未命名拼配" : "未命名熟豆"
     }
 
     var originLine: String {
-        [country, region, farm].filter { !$0.isEmpty }.joined(separator: " / ")
+        if isBlend && !components.isEmpty {
+            return components.map(\.displayLabel).joined(separator: " · ")
+        }
+        return [country, region, farm].filter { !$0.isEmpty }.joined(separator: " / ")
     }
 
-    /// 剩余比例（0...1）。
     var remainingRatio: Double {
         guard weightGrams > 0, !isFinished else { return 0 }
         return min(1, max(0, remainingGrams / weightGrams))
     }
 
-    /// 卡片底栏那行重量显示：卡面上印净含量更规整；列表里则显示剩余/总量。
     var cardWeightText: String {
         guard weightGrams > 0 else { return "" }
         return "\(Int(weightGrams))g"

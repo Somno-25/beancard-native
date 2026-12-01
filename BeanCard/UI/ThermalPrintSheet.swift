@@ -6,6 +6,7 @@ import SwiftUI
 struct ThermalPrintSheet: View {
     let baseSpec: CardSpec
 
+    @Environment(BeanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var printer = SupvanBLEPrinter.shared
 
@@ -14,6 +15,7 @@ struct ThermalPrintSheet: View {
     @State private var paperType: SupvanProtocol.PaperType = .gap
     @State private var ignoreNoChip = true
     @State private var mirrorHead = true
+    @State private var prefsLoaded = false
     @State private var showDebugLog = false
     @State private var toast: String?
     @State private var errorText: String?
@@ -219,10 +221,26 @@ struct ThermalPrintSheet: View {
                 Text(errorText ?? "")
             }
             .onAppear {
+                if !prefsLoaded {
+                    let tp = store.settings.thermalPrint
+                    if !baseSpec.style.size.isThermal {
+                        labelSize = tp.defaultLabelSize
+                    }
+                    density = Double(tp.density)
+                    paperType = tp.paperType
+                    ignoreNoChip = tp.ignoreNoChip
+                    mirrorHead = tp.mirrorHead
+                    prefsLoaded = true
+                }
                 if !printer.state.isConnected {
                     printer.startScan()
                 }
             }
+            .onChange(of: labelSize) { _, v in store.updateSettings { $0.thermalPrint.defaultLabelSize = v } }
+            .onChange(of: density) { _, v in store.updateSettings { $0.thermalPrint.density = Int(v) } }
+            .onChange(of: paperType) { _, v in store.updateSettings { $0.thermalPrint.paperType = v } }
+            .onChange(of: ignoreNoChip) { _, v in store.updateSettings { $0.thermalPrint.ignoreNoChip = v } }
+            .onChange(of: mirrorHead) { _, v in store.updateSettings { $0.thermalPrint.mirrorHead = v } }
             .onDisappear {
                 printer.stopScan()
             }

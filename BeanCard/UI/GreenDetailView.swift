@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// 生豆详情页（方案 A · 原味手账）：
-/// 单一连续底面，无卡片套娃。上方展示标签缩略图、余量与极细进度线，
-/// 中段用左 60pt 灰标签平铺进货理化参数与历史烘焙炉次，底部以渐隐细线栏触发「烘一炉」。
+/// 支持直接生成生豆电子豆卡与热敏豆签蓝牙直打，并完整展示该生豆参与过的单品与拼配炉次。
 struct GreenDetailView: View {
     @Environment(BeanStore.self) private var store
 
@@ -11,6 +10,8 @@ struct GreenDetailView: View {
 
     @State private var showEditor = false
     @State private var showRoast = false
+    @State private var showGreenCard = false
+    @State private var showThermalPrint = false
     @State private var editingBatchID: UUID?
     @State private var showFullPhoto = false
 
@@ -54,6 +55,21 @@ struct GreenDetailView: View {
             .presentationCornerRadius(22)
             .presentationDragIndicator(.hidden)
         }
+        .sheet(isPresented: $showGreenCard) {
+            if let green {
+                let spec = store.cardSpec(for: green,
+                                          style: CardStyle(template: .paper, size: .portrait))
+                CardPreviewView(spec: spec)
+                    .presentationBackground(Theme.bg)
+            }
+        }
+        .sheet(isPresented: $showThermalPrint) {
+            if let green {
+                ThermalPrintSheet(spec: store.cardSpec(for: green))
+                    .presentationBackground(Theme.bg)
+                    .presentationDragIndicator(.visible)
+            }
+        }
         .sheet(item: Binding(get: { editingBatchID.map(BatchEditItem.init) }, set: { _ in editingBatchID = nil })) { item in
             RoastEditor(batchID: item.id)
                 .presentationBackground(Theme.bg)
@@ -76,7 +92,7 @@ struct GreenDetailView: View {
         return ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // 1) 头部摘要（无框）
+                    // 1) 头部摘要（点缩略图可放大看原始标签图）
                     HStack(alignment: .top, spacing: 14) {
                         Button {
                             if img != nil { showFullPhoto = true }
@@ -205,7 +221,7 @@ struct GreenDetailView: View {
 
                     Rectangle().fill(Theme.line).frame(height: 0.6)
 
-                    // 3) 历史烘焙炉次（无框列表）
+                    // 3) 历史烘焙炉次（含单品与拼配）
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("烘焙炉次记录")
@@ -218,7 +234,7 @@ struct GreenDetailView: View {
                         }
 
                         if batches.isEmpty {
-                            Text("还没烘过这支生豆，点下方「烘一炉」即可记录并出豆卡。")
+                            Text("还没烘过这支生豆，点下方「烘一炉」可单品或拼配出卡。")
                                 .font(Theme.text(12))
                                 .foregroundStyle(Theme.fg3)
                                 .padding(.vertical, 4)
@@ -226,13 +242,18 @@ struct GreenDetailView: View {
                             ForEach(batches) { b in
                                 HStack(alignment: .center, spacing: 10) {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text("\(CardSpec.dayFormatter.string(from: b.roastDate)) · \(b.level.rawValue)")
+                                        let prefix = b.isBlend ? "拼配 · " : ""
+                                        Text("\(CardSpec.dayFormatter.string(from: b.roastDate)) · \(prefix)\(b.level.rawValue)")
                                             .font(Theme.text(12.5, weight: .medium).monospacedDigit())
                                             .foregroundStyle(Theme.fg)
 
+                                        let used = Int(b.gramsUsed(ofGreen: g.id))
+                                        let weightPart = b.isBlend
+                                            ? "本豆 \(used)g / 总 \(Int(b.inputGrams))g → \(Int(b.outputGrams))g"
+                                            : "\(Int(b.inputGrams))g → \(Int(b.outputGrams))g"
                                         let loss = b.lossRate.map { String(format: "失重 %.1f%%", $0 * 100) } ?? ""
                                         let cost = b.costPerKgRoasted.map { "¥\(Int($0))/kg" } ?? ""
-                                        let meta = ["\(Int(b.inputGrams))g → \(Int(b.outputGrams))g", loss, cost]
+                                        let meta = [weightPart, loss, cost]
                                             .filter { !$0.isEmpty }
                                             .joined(separator: " · ")
                                         Text(meta)
@@ -269,23 +290,19 @@ struct GreenDetailView: View {
             }
             .scrollIndicators(.hidden)
 
-            BrewBottomActionBar(actions: bottomActions(hasPhoto: img != nil))
+            BrewBottomActionBar(actions: [
+                BrewBottomAction(title: "烘一炉", icon: "flame", emphasized: true) {
+                    showRoast = true
+                },
+                BrewBottomAction(title: "生豆卡") {
+                    showGreenCard = true
+                },
+                BrewBottomAction(title: "蓝牙打印") {
+                    showThermalPrint = true
+                },
+            ])
         }
         .panelBackground()
-    }
-
-    private func bottomActions(hasPhoto: Bool) -> [BrewBottomAction] {
-        var items = [
-            BrewBottomAction(title: "烘一炉", icon: "flame", emphasized: true) {
-                showRoast = true
-            }
-        ]
-        if hasPhoto {
-            items.append(BrewBottomAction(title: "查看标签原图") {
-                showFullPhoto = true
-            })
-        }
-        return items
     }
 
     private struct BatchEditItem: Identifiable {

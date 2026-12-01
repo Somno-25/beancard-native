@@ -44,7 +44,6 @@ enum VisionProviderPreset: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// 豆包系支持传 `thinking: { type: "disabled" }` 提速省钱；其他服务商默认关闭该扩展参数避免 400。
     var defaultDisableThinking: Bool {
         switch self {
         case .qiniu, .ark: return true
@@ -119,35 +118,74 @@ struct VisionAIConfig: Codable, Equatable {
     }
 }
 
+/// 硕方热敏打印默认偏好（持久化，避免每次打开打印面板重复调浓度和纸型）。
+struct ThermalPrintSettings: Codable, Equatable {
+    var defaultLabelSize: CardSize = .thermal40x30
+    var density: Int = 8
+    var paperTypeRaw: UInt8 = 1     // 1=间隙纸, 0=连续纸, 2=黑标纸
+    var ignoreNoChip: Bool = true
+    var mirrorHead: Bool = true
+
+    init(defaultLabelSize: CardSize = .thermal40x30,
+         density: Int = 8,
+         paperTypeRaw: UInt8 = 1,
+         ignoreNoChip: Bool = true,
+         mirrorHead: Bool = true) {
+        self.defaultLabelSize = defaultLabelSize
+        self.density = density
+        self.paperTypeRaw = paperTypeRaw
+        self.ignoreNoChip = ignoreNoChip
+        self.mirrorHead = mirrorHead
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case defaultLabelSize, density, paperTypeRaw, ignoreNoChip, mirrorHead
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let sz = (try? c.decodeIfPresent(CardSize.self, forKey: .defaultLabelSize)) ?? .thermal40x30
+        defaultLabelSize = sz.isThermal ? sz : .thermal40x30
+        density = min(15, max(1, (try? c.decodeIfPresent(Int.self, forKey: .density)) ?? 8))
+        paperTypeRaw = (try? c.decodeIfPresent(UInt8.self, forKey: .paperTypeRaw)) ?? 1
+        ignoreNoChip = (try? c.decodeIfPresent(Bool.self, forKey: .ignoreNoChip)) ?? true
+        mirrorHead = (try? c.decodeIfPresent(Bool.self, forKey: .mirrorHead)) ?? true
+    }
+
+    var paperType: SupvanProtocol.PaperType {
+        get { SupvanProtocol.PaperType(rawValue: paperTypeRaw) ?? .gap }
+        set { paperTypeRaw = newValue.rawValue }
+    }
+}
+
 /// 个人偏好设置：随数据库一起本地落盘，导出备份时一并带走（不含 Keychain 里的 API Key）。
 struct AppSettings: Codable, Equatable {
     var theme: AppTheme = .system
-    /// 个人烘焙署名（印在豆卡和热敏豆签上，留空则不显示）。
     var roasterSignature: String = ""
-    /// 默认豆卡模板与尺寸。
     var defaultTemplate: CardTemplate = .paper
     var defaultSize: CardSize = .portrait
-    /// 熟豆详情页一键扣减的默认单次手冲克数。
     var defaultBrewGrams: Double = 15
-    /// 可选云端视觉模型配置（照搬 brew-guide 自带 Key 直连通道）。
     var visionAI: VisionAIConfig = VisionAIConfig()
+    var thermalPrint: ThermalPrintSettings = ThermalPrintSettings()
 
     init(theme: AppTheme = .system,
          roasterSignature: String = "",
          defaultTemplate: CardTemplate = .paper,
          defaultSize: CardSize = .portrait,
          defaultBrewGrams: Double = 15,
-         visionAI: VisionAIConfig = VisionAIConfig()) {
+         visionAI: VisionAIConfig = VisionAIConfig(),
+         thermalPrint: ThermalPrintSettings = ThermalPrintSettings()) {
         self.theme = theme
         self.roasterSignature = roasterSignature
         self.defaultTemplate = defaultTemplate
         self.defaultSize = defaultSize
         self.defaultBrewGrams = defaultBrewGrams
         self.visionAI = visionAI
+        self.thermalPrint = thermalPrint
     }
 
     enum CodingKeys: String, CodingKey {
-        case theme, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams, visionAI
+        case theme, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams, visionAI, thermalPrint
     }
 
     init(from decoder: Decoder) throws {
@@ -158,5 +196,6 @@ struct AppSettings: Codable, Equatable {
         defaultSize = (try? c.decodeIfPresent(CardSize.self, forKey: .defaultSize)) ?? .portrait
         defaultBrewGrams = (try? c.decodeIfPresent(Double.self, forKey: .defaultBrewGrams)) ?? 15
         visionAI = (try? c.decodeIfPresent(VisionAIConfig.self, forKey: .visionAI)) ?? VisionAIConfig()
+        thermalPrint = (try? c.decodeIfPresent(ThermalPrintSettings.self, forKey: .thermalPrint)) ?? ThermalPrintSettings()
     }
 }

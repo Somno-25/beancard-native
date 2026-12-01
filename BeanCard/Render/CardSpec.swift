@@ -1,13 +1,12 @@
 import Foundation
 import CoreGraphics
 
-/// 卡面数据：**渲染层唯一认的东西**。
-///
-/// 熟豆 + 关联生豆 + 烘焙批次 + 个人署名在这里拍平：
-/// - 熟豆没填的产地字段，自动回退到关联生豆；
-/// - 风味优先取熟豆，没有则取生豆商的「期待风味」；
-/// - 日期/重量/价格/批次号都预先格式化成干净字符串，模板只管排版。
+/// 卡面数据：**渲染层唯一认的东西**（同时支持单品熟豆、拼配熟豆与生豆标签卡）。
 struct CardSpec: Hashable {
+    var isGreenBean: Bool = false
+    var isBlend: Bool = false
+    var blendSummary: String = ""
+
     var name: String
     var nameEn: String
     var country: String
@@ -28,8 +27,16 @@ struct CardSpec: Hashable {
     var roasterSignature: String
     var batchCode: String
     var lossRateText: String
+
+    // 生豆卡专用理化/进货字段
+    var moisture: String = ""
+    var density: String = ""
+    var importer: String = ""
+    var cropYear: String = ""
+
     var style: CardStyle
 
+    /// 从熟豆构造（支持单品与拼配）。
     init(roasted bean: RoastedBean,
          green: GreenBean? = nil,
          batch: RoastBatch? = nil,
@@ -37,6 +44,10 @@ struct CardSpec: Hashable {
          style: CardStyle = CardStyle()) {
 
         func pick(_ a: String, _ b: String) -> String { a.isEmpty ? b : a }
+
+        isGreenBean = false
+        isBlend = bean.isBlend && !bean.components.isEmpty
+        blendSummary = bean.components.map(\.displayLabel).joined(separator: " · ")
 
         name = pick(bean.name, green?.name ?? "")
         nameEn = pick(bean.nameEn, green?.nameEn ?? "")
@@ -71,28 +82,86 @@ struct CardSpec: Hashable {
         self.style = style
     }
 
+    /// 从生豆构造（用于生成生豆豆卡或生豆罐热敏贴纸）。
+    init(green: GreenBean,
+         remainingGrams: Double = 0,
+         roasterSignature: String = "",
+         style: CardStyle = CardStyle(template: .thermal, size: .thermal40x30)) {
+
+        isGreenBean = true
+        isBlend = false
+        blendSummary = ""
+
+        name = green.name
+        nameEn = green.nameEn
+        country = green.country
+        region = green.region
+        farm = green.farm
+        altitude = green.altitude
+        variety = green.variety
+        process = green.process
+
+        roast = "生豆"
+        roastFull = "生豆"
+        cropYear = green.cropYear
+        dateText = green.cropYear.isEmpty ? CardSpec.dayFormatter.string(from: green.createdAt) : green.cropYear
+
+        let displayG = remainingGrams > 0 ? remainingGrams : green.weightGrams
+        weightText = displayG > 0 ? "\(Int(displayG))g" : ""
+        priceText = green.pricePerKg > 0 ? "¥\(Int(green.pricePerKg))/kg" : ""
+
+        score = 0
+        flavors = Array(green.flavors.prefix(Flavor.maxOnCard))
+        dims = []
+        story = green.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.roasterSignature = roasterSignature.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let rawBatch = green.batch.trimmingCharacters(in: .whitespacesAndNewlines)
+        batchCode = rawBatch.isEmpty ? "G\(CardSpec.compactDayFormatter.string(from: green.createdAt))" : rawBatch
+
+        moisture = green.moisture
+        density = green.density
+        importer = green.importer
+
+        let phys = [
+            green.moisture.isEmpty ? "" : "含水 \(green.moisture)",
+            green.density.isEmpty ? "" : "密度 \(green.density)",
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+        lossRateText = phys.isEmpty ? green.importer : phys
+
+        self.style = style
+    }
+
+    var defaultHeaderTitle: String {
+        if !roasterSignature.isEmpty { return roasterSignature.uppercased() }
+        if isGreenBean { return "GREEN BEAN" }
+        if isBlend { return "HOUSE BLEND" }
+        return "SINGLE ORIGIN"
+    }
+
     var displayTitle: String {
         if !name.isEmpty { return name }
         if !nameEn.isEmpty { return nameEn }
-        return "未命名熟豆"
+        return isGreenBean ? "未命名生豆" : (isBlend ? "未命名拼配" : "未命名熟豆")
     }
 
-    /// 卡面「产地」一行：国家 · 大区 · 庄园，缺哪项就省哪项。
+    /// 卡面「产地 / 配方」一行：拼配显示各豆配比，单品与生豆显示国家·大区·庄园。
     var originLine: String {
-        [country, region, farm].filter { !$0.isEmpty }.joined(separator: " · ")
+        if isBlend && !blendSummary.isEmpty { return blendSummary }
+        return [country, region, farm].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// 短产地（热敏小贴纸用）：优先「国家 · 大区」，没有再退回庄园。
+    /// 短产地（热敏小贴纸用）：拼配优先显示配比，否则「国家 · 大区」。
     var compactOrigin: String {
+        if isBlend && !blendSummary.isEmpty { return blendSummary }
         let base = [country, region].filter { !$0.isEmpty }.joined(separator: " · ")
         if !base.isEmpty { return base }
         return farm
     }
 
     var hasOrigin: Bool { !originLine.isEmpty }
-    var hasDims: Bool { dims.count == 5 }
+    var hasDims: Bool { !isGreenBean && dims.count == 5 }
 
-    /// 确定性装饰条码宽度序列（仅用于视觉档案编号感）。
     var barcodeWidths: [CGFloat] {
         var hash: UInt64 = 5381
         for scalar in (displayTitle + dateText + batchCode).unicodeScalars {
@@ -121,13 +190,12 @@ struct CardSpec: Hashable {
         return f
     }()
 
-    /// 复制到剪贴板的分享文案（朋友圈 / 小红书）。
     var caption: String {
         var lines: [String] = []
         let title = nameEn.isEmpty ? displayTitle : "\(displayTitle) \(nameEn)"
-        lines.append(title)
+        lines.append(isGreenBean ? "[生豆] \(title)" : title)
         if !originLine.isEmpty { lines.append(originLine) }
-        let meta = [variety, process, altitude, roastFull].filter { !$0.isEmpty }
+        let meta = [variety, process, altitude, isGreenBean ? importer : roastFull].filter { !$0.isEmpty }
         if !meta.isEmpty { lines.append(meta.joined(separator: " / ")) }
         if !flavors.isEmpty { lines.append("风味：\(flavors.joined(separator: " · "))") }
         if score > 0 { lines.append("SCA \(String(format: "%.1f", score))") }

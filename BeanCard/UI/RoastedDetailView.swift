@@ -226,7 +226,31 @@ struct RoastedDetailView: View {
                             }
                         }
 
-                        if let linkedGreen {
+                        if bean.isBlend && !bean.components.isEmpty {
+                            BrewKVRow(label: "拼配") {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(bean.components) { comp in
+                                        HStack(spacing: 6) {
+                                            Text("\(comp.displayLabel)\(comp.grams > 0 ? " · \(Int(comp.grams))g" : "")")
+                                                .font(Theme.text(12.5, weight: .medium).monospacedDigit())
+                                                .foregroundStyle(Theme.fg)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            if let gid = comp.greenID, store.green(gid) != nil {
+                                                Button {
+                                                    onOpenGreen?(gid)
+                                                } label: {
+                                                    Text("生豆 ›")
+                                                        .font(Theme.text(11.5))
+                                                        .foregroundStyle(Theme.fg3)
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if let linkedGreen {
                             BrewKVRow(label: "生豆") {
                                 Button {
                                     onOpenGreen?(linkedGreen.id)

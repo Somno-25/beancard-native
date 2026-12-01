@@ -102,7 +102,7 @@ private struct PaperCardView: View {
 
     private var headerRow: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(spec.roasterSignature.isEmpty ? "SINGLE ORIGIN" : spec.roasterSignature.uppercased())
+            Text(spec.defaultHeaderTitle)
                 .font(.system(size: isThermal ? 7.5 : 8.5, weight: .semibold))
                 .tracking(1.6)
                 .foregroundStyle(ink2)
@@ -199,19 +199,36 @@ private struct PaperCardView: View {
     private var specFooter: some View {
         VStack(spacing: 0) {
             hairline.padding(.bottom, isThermal ? 7 : 9)
-            let rightBottomLabel = spec.score > 0 ? "SCA" : "净重"
-            let rightBottomValue = spec.score > 0
-                ? String(format: "%.1f", spec.score)
-                : (spec.weightText.isEmpty ? "—" : spec.weightText)
+            let rightBottomLabel: String = {
+                if spec.isGreenBean {
+                    if !spec.moisture.isEmpty || !spec.density.isEmpty { return "含水/密度" }
+                    if !spec.importer.isEmpty { return "生豆商" }
+                    return "余量"
+                }
+                return spec.score > 0 ? "SCA" : "净重"
+            }()
+            let rightBottomValue: String = {
+                if spec.isGreenBean {
+                    let phys = [spec.moisture, spec.density].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !phys.isEmpty { return phys }
+                    if !spec.importer.isEmpty { return spec.importer }
+                    return spec.weightText.isEmpty ? "—" : spec.weightText
+                }
+                return spec.score > 0
+                    ? String(format: "%.1f", spec.score)
+                    : (spec.weightText.isEmpty ? "—" : spec.weightText)
+            }()
 
             VStack(spacing: isThermal ? 6 : 8) {
                 HStack(alignment: .top, spacing: 10) {
                     specCell("处理法", spec.process)
                     specCell("品种", spec.variety)
                 }
-                HStack(alignment: .top, spacing: 10) {
-                    specCell("海拔", spec.altitude, mono: true)
-                    specCell(rightBottomLabel, rightBottomValue, mono: true)
+                if !spec.style.size.isLandscapeThermal {
+                    HStack(alignment: .top, spacing: 10) {
+                        specCell("海拔", spec.altitude, mono: true)
+                        specCell(rightBottomLabel, rightBottomValue, mono: !spec.isGreenBean || !spec.moisture.isEmpty)
+                    }
                 }
             }
 
@@ -306,7 +323,7 @@ private struct ArchiveCardView: View {
 
     private var topMeta: some View {
         HStack {
-            Text(spec.roasterSignature.isEmpty ? "BEAN ARCHIVE" : spec.roasterSignature.uppercased())
+            Text(spec.defaultHeaderTitle)
                 .font(.system(size: isThermal ? 7 : 8, weight: .semibold))
                 .tracking(1.8)
                 .foregroundStyle(brass)
@@ -500,7 +517,7 @@ private struct ThermalLabelView: View {
             VStack(spacing: 0) {
                 // 反白实心黑顶栏
                 HStack(alignment: .center, spacing: 6) {
-                    Text(spec.roasterSignature.isEmpty ? "ROAST LABEL" : spec.roasterSignature.uppercased())
+                    Text(spec.defaultHeaderTitle)
                         .font(.system(size: 8.5, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(Color.white)
@@ -605,7 +622,7 @@ private struct ThermalLabelView: View {
             VStack(spacing: 0) {
                 // 反白实心黑顶栏：贴在深浅豆袋上都极有辨识度
                 HStack(alignment: .center, spacing: 6) {
-                    Text(spec.roasterSignature.isEmpty ? "ROAST LABEL" : spec.roasterSignature.uppercased())
+                    Text(spec.defaultHeaderTitle)
                         .font(.system(size: isThermal ? 8.5 : 10, weight: .bold))
                         .tracking(1.0)
                         .foregroundStyle(Color.white)

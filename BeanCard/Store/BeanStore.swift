@@ -38,10 +38,14 @@ final class BeanStore {
         BeanPhaseCalculator.info(roastDate: bean.roastDate, level: bean.level, now: now)
     }
 
-    /// 熟豆实际显示的照片：优先用熟豆自己配的图，没有就沿用关联生豆的标签图。
+    /// 熟豆实际显示的照片：优先用熟豆自己配的图，没有就沿用关联生豆（或拼配首支生豆）的标签图。
     func effectivePhotoFile(for bean: RoastedBean) -> String? {
         if let own = bean.photoFile, !own.isEmpty { return own }
-        return green(bean.greenID)?.labelImageFile
+        if let f = green(bean.greenID)?.labelImageFile, !f.isEmpty { return f }
+        for comp in bean.components {
+            if let f = green(comp.greenID)?.labelImageFile, !f.isEmpty { return f }
+        }
+        return nil
     }
 
     /// 构造某支熟豆的完整 `CardSpec`（合并生豆产地、烘焙批次失重、个人署名）。
@@ -55,6 +59,18 @@ final class BeanStore {
         return CardSpec(roasted: bean,
                         green: linkedGreen,
                         batch: batch,
+                        roasterSignature: settings.roasterSignature,
+                        style: resolvedStyle)
+    }
+
+    /// 构造某支生豆的完整 `CardSpec`（用于生成生豆豆卡或生豆罐热敏贴纸）。
+    func cardSpec(for green: GreenBean, style: CardStyle? = nil) -> CardSpec {
+        let resolvedStyle = style ?? CardStyle(
+            template: .thermal,
+            size: settings.thermalPrint.defaultLabelSize
+        )
+        return CardSpec(green: green,
+                        remainingGrams: remaining(ofGreen: green.id),
                         roasterSignature: settings.roasterSignature,
                         style: resolvedStyle)
     }
@@ -130,11 +146,17 @@ final class BeanStore {
     func deleteGreen(_ id: UUID) {
         mutate { db in
             db.greens.removeAll { $0.id == id }
-            for i in db.roasts.indices where db.roasts[i].greenID == id {
-                db.roasts[i].greenID = nil
+            for i in db.roasts.indices {
+                if db.roasts[i].greenID == id { db.roasts[i].greenID = nil }
+                for j in db.roasts[i].inputs.indices where db.roasts[i].inputs[j].greenID == id {
+                    db.roasts[i].inputs[j].greenID = nil
+                }
             }
-            for i in db.roasted.indices where db.roasted[i].greenID == id {
-                db.roasted[i].greenID = nil
+            for i in db.roasted.indices {
+                if db.roasted[i].greenID == id { db.roasted[i].greenID = nil }
+                for j in db.roasted[i].components.indices where db.roasted[i].components[j].greenID == id {
+                    db.roasted[i].components[j].greenID = nil
+                }
             }
         }
     }
@@ -238,6 +260,104 @@ final class BeanStore {
         batch.roastDate = roastDate
         batch.level = level
         batch.inputGrams = inputGrams
+        batch.outputGrams = outputGrams
+        batch.machine = machine
+        batch.notes = notes
+
+        mutate { db in
+            db.roasted.append(bean)
+            db.roasts.append(batch)
+        }
+        return bean
+    }
+
+    /// 拼配烘一锅：同时原子扣减多支生豆库存、记一条拼配烘焙记录并生成带配比的拼配熟豆。
+    @discardableResult
+    func commitBlendRoast(items: [(green: GreenBean, grams: Double)],
+                          roastDate: Date,
+                          level: RoastLevel,
+                          outputGrams: Double,
+                          roastedName: String? = nil,
+                          machine: String = "",
+                          notes: String = "") -> RoastedBean {
+        let valid = items.filter { $0.grams > 0 }
+        let totalInput = valid.reduce(0.0) { $0 + $1.grams }
+        let trimmed = roastedName?.trimmingCharacters(in: .whitespaces) ?? ""
+        let defaultName = valid.map { $0.green.displayTitle }.prefix(2).joined(separator: " × ") + " 拼配"
+        let finalName = trimmed.isEmpty ? defaultName : trimmed
+
+        var components: [BlendComponent] = []
+        var roastInputs: [RoastInput] = []
+        var mergedFlavors: [String] = []
+        var mergedProcesses: [String] = []
+        var mergedVarieties: [String] = []
+
+        for (idx, item) in valid.enumerated() {
+            let pct: Int
+            if totalInput > 0 {
+                if idx == valid.count - 1 {
+                    let prevSum = components.reduce(0) { $0 + $1.percentage }
+                    pct = max(1, 100 - prevSum)
+                } else {
+                    pct = max(1, Int((item.grams / totalInput * 100).rounded()))
+                }
+            } else {
+                pct = 0
+            }
+
+            let originShort = [item.green.country, item.green.region]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            components.append(BlendComponent(
+                greenID: item.green.id,
+                name: item.green.displayTitle,
+                origin: originShort.isEmpty ? item.green.displayTitle : originShort,
+                process: item.green.process,
+                variety: item.green.variety,
+                grams: item.grams,
+                percentage: pct
+            ))
+            roastInputs.append(RoastInput(
+                greenID: item.green.id,
+                greenName: item.green.displayTitle,
+                greenPricePerKg: item.green.pricePerKg,
+                inputGrams: item.grams
+            ))
+
+            for f in item.green.flavors where !mergedFlavors.contains(f) && mergedFlavors.count < Flavor.maxOnCard {
+                mergedFlavors.append(f)
+            }
+            if !item.green.process.isEmpty && !mergedProcesses.contains(item.green.process) {
+                mergedProcesses.append(item.green.process)
+            }
+            if !item.green.variety.isEmpty && !mergedVarieties.contains(item.green.variety) {
+                mergedVarieties.append(item.green.variety)
+            }
+        }
+
+        var bean = RoastedBean()
+        bean.isBlend = true
+        bean.components = components
+        bean.greenName = valid.map(\.green.displayTitle).joined(separator: " + ")
+        bean.name = finalName
+        bean.process = mergedProcesses.prefix(2).joined(separator: " / ")
+        bean.variety = mergedVarieties.prefix(2).joined(separator: " / ")
+        bean.level = level
+        bean.roastDate = roastDate
+        bean.weightGrams = outputGrams
+        bean.remainingGrams = outputGrams
+        bean.isFinished = false
+        bean.flavors = mergedFlavors
+
+        var batch = RoastBatch()
+        batch.greenID = nil
+        batch.greenName = bean.greenName
+        batch.inputs = roastInputs
+        batch.roastedID = bean.id
+        batch.roastedName = finalName
+        batch.roastDate = roastDate
+        batch.level = level
+        batch.inputGrams = totalInput
         batch.outputGrams = outputGrams
         batch.machine = machine
         batch.notes = notes
