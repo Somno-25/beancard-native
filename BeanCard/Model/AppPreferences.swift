@@ -166,9 +166,23 @@ struct ThermalPrintSettings: Codable, Equatable {
     }
 }
 
+/// 列表与详情头部的封面展示样式（默认策略 B：统一迷你豆卡封面，也可切回实拍照片优先）。
+enum ThumbStyle: String, Codable, CaseIterable, Identifiable {
+    case card  = "迷你豆卡"
+    case photo = "实拍照片"
+
+    var id: String { rawValue }
+
+    init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
+        self = ThumbStyle(rawValue: raw) ?? .card
+    }
+}
+
 /// 个人偏好设置：随数据库一起本地落盘，导出备份时一并带走（不含 Keychain 里的 API Key）。
 struct AppSettings: Codable, Equatable {
     var theme: AppTheme = .system
+    var thumbStyle: ThumbStyle = .card
     var roasterSignature: String = ""
     var defaultTemplate: CardTemplate = .paper
     var defaultSize: CardSize = .portrait
@@ -177,6 +191,7 @@ struct AppSettings: Codable, Equatable {
     var thermalPrint: ThermalPrintSettings = ThermalPrintSettings()
 
     init(theme: AppTheme = .system,
+         thumbStyle: ThumbStyle = .card,
          roasterSignature: String = "",
          defaultTemplate: CardTemplate = .paper,
          defaultSize: CardSize = .portrait,
@@ -184,6 +199,7 @@ struct AppSettings: Codable, Equatable {
          visionAI: VisionAIConfig = VisionAIConfig(),
          thermalPrint: ThermalPrintSettings = ThermalPrintSettings()) {
         self.theme = theme
+        self.thumbStyle = thumbStyle
         self.roasterSignature = roasterSignature
         self.defaultTemplate = defaultTemplate
         self.defaultSize = defaultSize
@@ -193,12 +209,13 @@ struct AppSettings: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case theme, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams, visionAI, thermalPrint
+        case theme, thumbStyle, roasterSignature, defaultTemplate, defaultSize, defaultBrewGrams, visionAI, thermalPrint
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? .system
+        thumbStyle = (try? c.decodeIfPresent(ThumbStyle.self, forKey: .thumbStyle)) ?? .card
         roasterSignature = (try? c.decodeIfPresent(String.self, forKey: .roasterSignature)) ?? ""
         defaultTemplate = (try? c.decodeIfPresent(CardTemplate.self, forKey: .defaultTemplate)) ?? .paper
         defaultSize = (try? c.decodeIfPresent(CardSize.self, forKey: .defaultSize)) ?? .portrait

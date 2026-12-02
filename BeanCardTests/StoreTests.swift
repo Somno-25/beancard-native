@@ -517,4 +517,35 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.greens.count, 2)
         XCTAssertEqual(store.roasted.count, 2)
     }
+
+    func testUpdateRoastSyncsLinkedRoastedBeanAndDefaultCardThumb() throws {
+        let store = BeanStore(file: tempFile)
+        XCTAssertEqual(store.settings.thumbStyle, .card, "v0.9 默认应采用迷你豆卡缩略图")
+
+        var g = GreenBean()
+        g.name = "同步测试豆"
+        g.weightGrams = 1000
+        store.addGreen(g)
+
+        let roasted = store.commitRoast(green: store.greens[0],
+                                        roastDate: Date(timeIntervalSince1970: 1_760_000_000),
+                                        level: .light,
+                                        inputGrams: 200,
+                                        outputGrams: 170)
+        store.consumeRoasted(roasted.id, grams: 20) // remaining = 150
+        let batchID = try XCTUnwrap(store.roasts.first?.id)
+
+        let newDate = Date(timeIntervalSince1970: 1_761_000_000)
+        store.updateRoast(batchID) { b in
+            b.roastDate = newDate
+            b.level = .medium
+            b.outputGrams = 180 // +10g delta -> remaining should become 160
+        }
+
+        let updatedRoasted = try XCTUnwrap(store.roasted(roasted.id))
+        XCTAssertEqual(updatedRoasted.level, .medium)
+        XCTAssertEqual(updatedRoasted.roastDate.timeIntervalSince1970, newDate.timeIntervalSince1970, accuracy: 1)
+        XCTAssertEqual(updatedRoasted.weightGrams, 180, accuracy: 0.01)
+        XCTAssertEqual(updatedRoasted.remainingGrams, 160, accuracy: 0.01)
+    }
 }

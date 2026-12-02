@@ -8,6 +8,7 @@ struct RoastedDetailView: View {
     @Environment(BeanStore.self) private var store
 
     let beanID: UUID
+    var justRoasted: Bool = false
     var onOpenGreen: ((UUID) -> Void)? = nil
 
     private enum ActiveSheet: Identifiable {
@@ -30,6 +31,7 @@ struct RoastedDetailView: View {
     @State private var showConsumeInline = false
     @State private var showCustomConsume = false
     @State private var customConsumeText = ""
+    @State private var shownRoastHint = false
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -128,6 +130,12 @@ struct RoastedDetailView: View {
         } message: {
             Text("输入本次冲煮消耗的克数")
         }
+        .onAppear {
+            if justRoasted && !shownRoastHint {
+                shownRoastHint = true
+                showToast("烘焙已入库，可点下方豆卡或蓝牙打印")
+            }
+        }
     }
 
     private func content(_ bean: RoastedBean) -> some View {
@@ -141,14 +149,21 @@ struct RoastedDetailView: View {
         return ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // 1) 与生豆详情页统一的顶部摘要头（无套娃卡片）
+                    // 1) 与生豆详情页统一的顶部摘要头（默认迷你豆卡，点封面直达豆卡预览）
                     HStack(alignment: .top, spacing: 14) {
+                        let showingPhoto = store.settings.thumbStyle == .photo && photo != nil
+                        let coverSub = bean.isBlend ? "拼配" : (!bean.country.isEmpty ? bean.country : bean.process)
                         Button {
-                            if photo != nil { activeSheet = .fullPhoto }
+                            activeSheet = showingPhoto ? .fullPhoto : .cardPreview
                         } label: {
-                            PhotoThumbView(image: photo,
-                                           fallbackText: bean.displayTitle,
-                                           size: 60,
+                            BeanCoverThumb(photo: photo,
+                                           title: bean.displayTitle,
+                                           badge: bean.isBlend ? "拼配" : bean.level.short,
+                                           subline: coverSub,
+                                           template: bean.preferredTemplate ?? store.settings.defaultTemplate,
+                                           isGreen: false,
+                                           thumbStyle: store.settings.thumbStyle,
+                                           size: 62,
                                            cornerRadius: Theme.rThumb,
                                            statusDotColor: dotColor)
                         }
@@ -180,35 +195,26 @@ struct RoastedDetailView: View {
                             .padding(.top, 1)
 
                             if bean.weightGrams > 0 {
-                                HStack(spacing: 8) {
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.16)) { showConsumeInline.toggle() }
-                                    } label: {
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.16)) { showConsumeInline.toggle() }
+                                } label: {
+                                    HStack(spacing: 4) {
                                         HStack(spacing: 0) {
                                             Text("剩余 ")
                                             DashedValueLabel(text: "\(Int(bean.remainingGrams))", showDash: !bean.isFinished)
                                             Text(" / \(Int(bean.weightGrams))g").monospacedDigit()
                                         }
-                                        .font(Theme.text(12.5, weight: .medium))
-                                        .foregroundStyle(Theme.fg)
-                                        .padding(.vertical, 6)
-                                        .contentShape(Rectangle())
+                                        Image(systemName: showConsumeInline ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(Theme.fg3)
                                     }
-                                    .buttonStyle(.plain)
-                                    .padding(.vertical, -6)
-
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.16)) { showConsumeInline.toggle() }
-                                    } label: {
-                                        Text(showConsumeInline ? "收起" : (bean.isFinished ? "恢复" : "扣减"))
-                                            .font(Theme.text(11.5, weight: .medium))
-                                            .foregroundStyle(Theme.fg2)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3.5)
-                                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 4))
-                                    }
-                                    .buttonStyle(.plain)
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                                    .padding(.vertical, 8)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .padding(.vertical, -6)
                                 .padding(.top, 2)
 
                                 GeometryReader { geo in
@@ -408,6 +414,21 @@ struct RoastedDetailView: View {
                                     .font(Theme.text(12.5))
                                     .foregroundStyle(Theme.fg2)
                                     .lineSpacing(3)
+                            }
+                        }
+
+                        if let photo, store.settings.thumbStyle == .card {
+                            BrewKVRow(label: "照片") {
+                                Button { activeSheet = .fullPhoto } label: {
+                                    Image(uiImage: photo)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 68, height: 68)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.rThumb))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.rThumb).strokeBorder(Theme.line, lineWidth: 0.6))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }

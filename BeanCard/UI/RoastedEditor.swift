@@ -14,6 +14,7 @@ struct RoastedEditor: View {
     @State private var loaded = false
     @State private var showDeleteConfirm = false
     @State private var showDiscardConfirm = false
+    @State private var showCamera = false
     @State private var photoPickerItem: PhotosPickerItem?
 
     var body: some View {
@@ -163,6 +164,18 @@ struct RoastedEditor: View {
             .onChange(of: photoPickerItem) { _, item in
                 Task { await attachPhoto(item) }
             }
+            .sheet(isPresented: $showCamera) {
+                CameraPicker(
+                    onPick: { shot in
+                        showCamera = false
+                        if let saved = store.savePhoto(shot) {
+                            draft.photoFile = saved
+                        }
+                    },
+                    onCancel: { showCamera = false }
+                )
+                .ignoresSafeArea()
+            }
             .confirmationDialog("放弃未保存的更改？", isPresented: $showDiscardConfirm, titleVisibility: .visible) {
                 Button("放弃更改", role: .destructive) { dismiss() }
                 Button("继续编辑", role: .cancel) {}
@@ -211,14 +224,29 @@ struct RoastedEditor: View {
                            size: 52,
                            cornerRadius: 8)
             VStack(alignment: .leading, spacing: 6) {
-                PhotosPicker(selection: $photoPickerItem, matching: .images) {
-                    Text(draft.photoFile == nil ? "自定义熟豆照片" : "更换熟豆照片")
-                        .font(Theme.text(12.5, weight: .medium))
-                        .foregroundStyle(Theme.fg)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(Theme.panel2, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.line2, lineWidth: 0.6))
+                HStack(spacing: 8) {
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Label("拍照", systemImage: "camera")
+                            .font(Theme.text(12, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Theme.panel2, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.line2, lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+
+                    PhotosPicker(selection: $photoPickerItem, matching: .images) {
+                        Text(draft.photoFile == nil ? "从相册选" : "更换相册图")
+                            .font(Theme.text(12, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Theme.panel2, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.line2, lineWidth: 0.6))
+                    }
                 }
                 if draft.photoFile != nil {
                     Button("恢复沿用生豆图 / 清除") {

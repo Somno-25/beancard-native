@@ -47,6 +47,165 @@ struct PhotoThumbView: View {
     }
 }
 
+// MARK: - 迷你豆卡封面（专为 56–64pt 小缩略图设计的纯 SwiftUI 轻量豆卡，60fps 零离屏渲染开销）
+
+struct MiniBeanCardThumb: View {
+    let title: String
+    let badge: String
+    let subline: String
+    var template: CardTemplate = .paper
+    var isGreen: Bool = false
+    var size: CGFloat = 56
+    var cornerRadius: CGFloat = Theme.rThumb
+    var statusDotColor: Color? = nil
+
+    private var cardBg: Color {
+        switch template {
+        case .paper:   return Color(hex: 0xF7F3EB)
+        case .archive: return Color(hex: 0x181614)
+        case .thermal: return Color.white
+        }
+    }
+
+    private var primaryInk: Color {
+        switch template {
+        case .paper:   return Color(hex: 0x1C1917)
+        case .archive: return Color(hex: 0xEFE8DC)
+        case .thermal: return Color.black
+        }
+    }
+
+    private var secondaryInk: Color {
+        switch template {
+        case .paper:   return Color(hex: 0x7A7268)
+        case .archive: return Color(hex: 0xC6A468)
+        case .thermal: return Color.black
+        }
+    }
+
+    private var borderColor: Color {
+        switch template {
+        case .paper:   return Color(hex: 0x1C1917).opacity(0.16)
+        case .archive: return Color(hex: 0xC6A468).opacity(0.45)
+        case .thermal: return Color.black.opacity(0.85)
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                if template == .thermal {
+                    Text(badge.isEmpty ? (isGreen ? "生豆" : "豆卡") : badge)
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 2.5)
+                        .background(Color.black)
+                } else {
+                    HStack(spacing: 2) {
+                        Text(badge.isEmpty ? (isGreen ? "生豆" : "豆卡") : badge)
+                            .font(.system(size: 7.5, weight: .semibold))
+                            .foregroundStyle(secondaryInk)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if isGreen {
+                            Circle()
+                                .fill(Color(hex: 0x4A7C59))
+                                .frame(width: 4, height: 4)
+                        }
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.top, 4.5)
+                    .padding(.bottom, 2)
+                }
+
+                Text(shortTitle)
+                    .font(.system(size: size >= 60 ? 10.5 : 9.8,
+                                  weight: .semibold,
+                                  design: template == .thermal ? .default : .serif))
+                    .foregroundStyle(primaryInk)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .lineSpacing(0.8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.horizontal, 5)
+
+                if !shortSubline.isEmpty {
+                    Rectangle()
+                        .fill(borderColor)
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 5)
+                    Text(shortSubline)
+                        .font(.system(size: 7, weight: .medium))
+                        .foregroundStyle(secondaryInk.opacity(0.9))
+                        .lineLimit(1)
+                        .padding(.horizontal, 5)
+                        .padding(.top, 2)
+                        .padding(.bottom, 3.5)
+                }
+            }
+            .frame(width: size, height: size)
+            .background(cardBg)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(borderColor, lineWidth: template == .thermal ? 1.0 : 0.7))
+
+            if let dot = statusDotColor {
+                Circle()
+                    .fill(dot)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().stroke(Theme.bg, lineWidth: 1.6))
+                    .offset(x: 2.5, y: 2.5)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private var shortTitle: String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "未命名" : t
+    }
+
+    private var shortSubline: String {
+        subline.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// 统一豆子封面：按用户设置（默认「迷你豆卡」，可选「实拍照片」）渲染，无图时始终回退到迷你豆卡。
+struct BeanCoverThumb: View {
+    let photo: UIImage?
+    let title: String
+    let badge: String
+    let subline: String
+    var template: CardTemplate = .paper
+    var isGreen: Bool = false
+    var thumbStyle: ThumbStyle = .card
+    var size: CGFloat = 56
+    var cornerRadius: CGFloat = Theme.rThumb
+    var statusDotColor: Color? = nil
+
+    var body: some View {
+        if thumbStyle == .photo, let photo {
+            PhotoThumbView(image: photo,
+                           fallbackText: title,
+                           size: size,
+                           cornerRadius: cornerRadius,
+                           statusDotColor: statusDotColor)
+        } else {
+            MiniBeanCardThumb(title: title,
+                              badge: badge,
+                              subline: subline,
+                              template: template,
+                              isGreen: isGreen,
+                              size: size,
+                              cornerRadius: cornerRadius,
+                              statusDotColor: statusDotColor)
+        }
+    }
+}
+
 // MARK: - brew-guide 1em 赏味期微环（FlavorStatusRing 原生复刻）
 
 struct FlavorStatusRing: View {

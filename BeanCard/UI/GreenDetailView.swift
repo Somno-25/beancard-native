@@ -92,15 +92,23 @@ struct GreenDetailView: View {
         return ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    // 1) 头部摘要（点缩略图可放大看原始标签图）
+                    // 1) 头部摘要（默认迷你豆卡，点封面直达生豆卡预览；切照片模式时点封面看原图）
                     HStack(alignment: .top, spacing: 14) {
+                        let showingPhoto = store.settings.thumbStyle == .photo && img != nil
+                        let coverSub = !g.country.isEmpty ? g.country : g.process
                         Button {
-                            if img != nil { showFullPhoto = true }
+                            if showingPhoto { showFullPhoto = true } else { showGreenCard = true }
                         } label: {
-                            PhotoThumbView(image: img,
-                                           fallbackText: g.displayTitle,
+                            BeanCoverThumb(photo: img,
+                                           title: g.displayTitle,
+                                           badge: "生豆",
+                                           subline: coverSub,
+                                           template: store.settings.defaultTemplate,
+                                           isGreen: true,
+                                           thumbStyle: store.settings.thumbStyle,
                                            size: 64,
-                                           cornerRadius: 6)
+                                           cornerRadius: 6,
+                                           statusDotColor: remaining > 0 ? Theme.green : nil)
                         }
                         .buttonStyle(.plain)
 
@@ -214,6 +222,21 @@ struct GreenDetailView: View {
                                     .font(Theme.text(12.5))
                                     .foregroundStyle(Theme.fg2)
                                     .lineSpacing(3)
+                            }
+                        }
+
+                        if let img, store.settings.thumbStyle == .card {
+                            BrewKVRow(label: "标签原图") {
+                                Button { showFullPhoto = true } label: {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 68, height: 68)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.rThumb))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.rThumb).strokeBorder(Theme.line, lineWidth: 0.6))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }

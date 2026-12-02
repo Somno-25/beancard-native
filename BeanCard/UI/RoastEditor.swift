@@ -9,6 +9,7 @@ struct RoastEditor: View {
 
     let batchID: UUID?
     var presetGreenID: UUID?
+    var initialMode: Mode = .single
     var onCreated: ((UUID) -> Void)? = nil
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -37,10 +38,37 @@ struct RoastEditor: View {
     @State private var notes = ""
     @State private var roastedName = ""
     @State private var loaded = false
+    @State private var editingBlendSummary: [RoastInput] = []
     @State private var showDeleteConfirm = false
     @State private var showMore = false
 
     private var green: GreenBean? { store.green(greenID) }
+    private var isEditingBlend: Bool { batchID != nil && !editingBlendSummary.isEmpty }
+
+    private var inventoryWarning: String? {
+        guard batchID == nil else { return nil }
+        if mode == .blend {
+            for item in resolvedBlendItems where item.green.weightGrams > 0 {
+                let rem = store.remaining(ofGreen: item.green.id)
+                if rem <= 0.01 {
+                    return "「\(item.green.displayTitle)」已用完，无法继续投料。"
+                }
+                if item.grams > rem + 0.01 {
+                    return "「\(item.green.displayTitle)」投料 \(Int(item.grams))g 超出余量 \(Int(rem))g。"
+                }
+            }
+            return nil
+        }
+        guard let g = green, g.weightGrams > 0 else { return nil }
+        let rem = store.remaining(ofGreen: g.id)
+        if rem <= 0.01 {
+            return "「\(g.displayTitle)」已用完，请切换其他生豆。"
+        }
+        if inputGrams > rem + 0.01 {
+            return "投料 \(Int(inputGrams))g 超出当前生豆余量 \(Int(rem))g。"
+        }
+        return nil
+    }
 
     private var inputGrams: Double {
         if mode == .blend && batchID == nil {
@@ -167,6 +195,70 @@ struct RoastEditor: View {
                     }
                 }
 
+                // 单品生豆选择器：放在主流程最顶部（不再隐藏进「更多」里！）
+                if batchID == nil && mode == .single {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("选择生豆")
+                            .font(Theme.text(11, weight: .medium))
+                            .foregroundStyle(Theme.fg3)
+                        Menu {
+                            ForEach(store.greens) { g in
+                                let rem = store.remaining(ofGreen: g.id)
+                                let suffix = g.weightGrams > 0 ? (rem <= 0 ? "（已用完）" : " · 剩 \(Int(rem))g") : ""
+                                Button("\(g.displayTitle)\(suffix)") {
+                                    greenID = g.id
+                                    applySuggestedWeights(for: g.id)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(green?.displayTitle ?? "请选择要烘焙的生豆")
+                                    .font(Theme.text(13.5, weight: .medium))
+                                    .foregroundStyle(green == nil ? Theme.fg3 : Theme.fg)
+                                    .lineLimit(1)
+                                Spacer()
+                                if let g = green, g.weightGrams > 0 {
+                                    let rem = store.remaining(ofGreen: g.id)
+                                    Text(rem <= 0 ? "已用完" : "剩 \(Int(rem))g")
+                                        .font(Theme.monoSmall)
+                                        .foregroundStyle(rem <= 0 ? Theme.red : Theme.fg3)
+                                }
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Theme.fg3)
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 10)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7))
+                        }
+                    }
+                }
+
+                // 编辑历史拼配炉次时，清晰展示拼配构成快照
+                if isEditingBlend {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("拼配投料明细（只读）")
+                            .font(Theme.text(11, weight: .medium))
+                            .foregroundStyle(Theme.fg3)
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(editingBlendSummary) { item in
+                                HStack {
+                                    Text(item.greenName)
+                                        .font(Theme.text(12.5, weight: .medium))
+                                        .foregroundStyle(Theme.fg)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(Int(item.inputGrams))g")
+                                        .font(Theme.monoSmall)
+                                        .foregroundStyle(Theme.fg2)
+                                }
+                            }
+                        }
+                        .padding(10)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                }
+
                 // 烘焙度
                 VStack(alignment: .leading, spacing: 7) {
                     Text("烘焙度")
@@ -192,6 +284,24 @@ struct RoastEditor: View {
                 // 投料与出豆（单品 vs 拼配）
                 if mode == .blend && batchID == nil {
                     blendSection
+                } else if isEditingBlend {
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("总入豆生重").font(Theme.text(11)).foregroundStyle(Theme.fg3)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text("\(Int(inputGrams))")
+                                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(Theme.fg2)
+                                Text("g").font(Theme.text(12)).foregroundStyle(Theme.fg3)
+                            }
+                            .padding(.bottom, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.8) }
+                        }
+                        underlineGramField(label: "出豆熟重", text: $outputText, highlighted: true) { _ in
+                            outputEditedManually = true
+                        }
+                    }
                 } else {
                     HStack(spacing: 16) {
                         underlineGramField(label: "入豆生重", text: $inputText, highlighted: false) { newInput in
@@ -202,6 +312,16 @@ struct RoastEditor: View {
                             outputEditedManually = true
                         }
                     }
+                }
+
+                if let warning = inventoryWarning {
+                    Text(warning)
+                        .font(Theme.text(11.5, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 }
 
                 // 失重与成本条
@@ -227,33 +347,6 @@ struct RoastEditor: View {
                 // 更多设置（日期、自定义熟豆名、烘焙机、备注）
                 if showMore {
                     VStack(alignment: .leading, spacing: 12) {
-                        if mode == .single && store.greens.count > 1 && batchID == nil {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("切换生豆").font(Theme.text(11)).foregroundStyle(Theme.fg3)
-                                Menu {
-                                    ForEach(store.greens) { g in
-                                        Button("\(g.displayTitle) · 剩 \(Int(store.remaining(ofGreen: g.id)))g") {
-                                            greenID = g.id
-                                            applySuggestedWeights(for: g.id)
-                                        }
-                                    }
-                                } label: {
-                                    HStack {
-                                        Text(green?.displayTitle ?? "选择生豆")
-                                            .font(Theme.text(12.5))
-                                            .foregroundStyle(Theme.fg)
-                                        Spacer()
-                                        Image(systemName: "chevron.up.chevron.down")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(Theme.fg3)
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 9)
-                                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
-                                }
-                            }
-                        }
-
                         VStack(alignment: .leading, spacing: 5) {
                             Text("烘焙日期").font(Theme.text(11)).foregroundStyle(Theme.fg3)
                             DatePicker("", selection: $roastDate, displayedComponents: .date)
@@ -299,6 +392,11 @@ struct RoastEditor: View {
                 .padding(.top, 4)
 
                 if batchID != nil {
+                    Text("保存修改将同步更新关联熟豆的烘焙日期、烘焙度与净重。")
+                        .font(Theme.text(11))
+                        .foregroundStyle(Theme.fg3)
+                        .frame(maxWidth: .infinity, alignment: .center)
+
                     Button { showDeleteConfirm = true } label: {
                         Text("删除这条烘焙记录")
                             .font(Theme.text(12))
@@ -313,6 +411,7 @@ struct RoastEditor: View {
             .padding(.bottom, 26)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .panelBackground()
         .confirmationDialog("删除这条烘焙记录？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
@@ -327,6 +426,8 @@ struct RoastEditor: View {
             guard !loaded else { return }
             if let batchID, let b = store.roasts.first(where: { $0.id == batchID }) {
                 greenID = b.greenID
+                editingBlendSummary = b.isBlend ? b.inputs : []
+                mode = b.isBlend ? .blend : .single
                 roastDate = b.roastDate
                 level = b.level
                 inputText = String(Int(b.inputGrams))
@@ -336,9 +437,19 @@ struct RoastEditor: View {
                 notes = b.notes
                 roastedName = b.roastedName
                 showMore = !b.machine.isEmpty || !b.notes.isEmpty
-            } else if let gid = presetGreenID ?? store.greens.first?.id {
-                greenID = gid
-                applySuggestedWeights(for: gid)
+            } else {
+                if let gid = presetGreenID {
+                    greenID = gid
+                    applySuggestedWeights(for: gid)
+                } else {
+                    greenID = nil
+                    inputText = ""
+                    outputText = ""
+                    outputEditedManually = false
+                }
+                if initialMode == .blend && store.greens.count >= 2 {
+                    switchMode(to: .blend)
+                }
             }
             loaded = true
         }
@@ -471,7 +582,10 @@ struct RoastEditor: View {
     }
 
     private var canSave: Bool {
-        if batchID != nil { return true }
+        if batchID != nil {
+            return outputGrams > 0 && (isEditingBlend || inputGrams > 0)
+        }
+        if inventoryWarning != nil { return false }
         if mode == .blend {
             return resolvedBlendItems.count >= 2 && inputGrams > 0 && outputGrams > 0
         }
@@ -510,8 +624,15 @@ struct RoastEditor: View {
     }
 
     private func applySuggestedWeights(for gid: UUID) {
+        guard let g = store.green(gid) else { return }
         let remain = store.remaining(ofGreen: gid)
-        let suggest: Double = remain > 0 ? min(200, max(50, remain)) : 200
+        if g.weightGrams > 0 && remain <= 0.01 {
+            inputText = ""
+            outputText = ""
+            outputEditedManually = false
+            return
+        }
+        let suggest: Double = g.weightGrams > 0 ? min(200, remain) : 200
         inputText = String(Int(suggest.rounded()))
         outputText = String(Int((suggest * 0.85).rounded()))
         outputEditedManually = false

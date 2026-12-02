@@ -84,6 +84,10 @@ struct ThermalPrintSheet: View {
                         // 3) 打印校准与纸型（默认收起，平时打开即可一步直打）
                         DisclosureGroup(isExpanded: $showCalibration) {
                             VStack(alignment: .leading, spacing: 14) {
+                                Text("以下参数修改后会同步保存为默认打印校准（与设置页一致）。")
+                                    .font(Theme.text(11))
+                                    .foregroundStyle(Theme.fg3)
+
                                 BrewKVRow(label: "打印浓度") {
                                     HStack(spacing: 10) {
                                         Slider(value: $density, in: 1...15, step: 1)

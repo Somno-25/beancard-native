@@ -15,7 +15,7 @@ struct LibraryView: View {
     }
 
     enum NavDest: Hashable {
-        case roasted(UUID)
+        case roasted(UUID, justRoasted: Bool = false)
         case green(UUID)
     }
 
@@ -24,7 +24,7 @@ struct LibraryView: View {
         case newGreen
         case newRoast
         case quickRoast(UUID)
-        case scan
+        case quickBlend(UUID)
         case settings
 
         var id: String {
@@ -33,7 +33,7 @@ struct LibraryView: View {
             case .newGreen: return "new-green"
             case .newRoast: return "new-roast"
             case .quickRoast(let gid): return "roast-\(gid)"
-            case .scan: return "scan"
+            case .quickBlend(let gid): return "blend-\(gid)"
             case .settings: return "settings"
             }
         }
@@ -129,14 +129,14 @@ struct LibraryView: View {
             .navigationBarHidden(true)
             .navigationDestination(for: NavDest.self) { dest in
                 switch dest {
-                case .roasted(let id):
-                    RoastedDetailView(beanID: id) { greenID in
+                case .roasted(let id, let justRoasted):
+                    RoastedDetailView(beanID: id, justRoasted: justRoasted) { greenID in
                         navPath.append(.green(greenID))
                     }
                 case .green(let id):
                     GreenDetailView(greenID: id) { newRoastedID in
                         tab = .roasted
-                        navPath = [.roasted(newRoastedID)]
+                        navPath = [.roasted(newRoastedID, justRoasted: true)]
                     }
                 }
             }
@@ -385,12 +385,18 @@ struct LibraryView: View {
         let thumb = store.image(named: store.effectivePhotoFile(for: bean))
         let dotColor: Color? = bean.isFinished ? nil : (info.phase == .declining ? nil : Theme.phaseColor(info.phase))
         let isPopoverOpen = activePopoverBeanID == bean.id
+        let coverSub = bean.isBlend ? "拼配" : (!bean.country.isEmpty ? bean.country : bean.process)
 
         return VStack(alignment: .trailing, spacing: 8) {
             HStack(alignment: .top, spacing: 13) {
                 NavigationLink(value: NavDest.roasted(bean.id)) {
-                    PhotoThumbView(image: thumb,
-                                   fallbackText: bean.displayTitle,
+                    BeanCoverThumb(photo: thumb,
+                                   title: bean.displayTitle,
+                                   badge: bean.isBlend ? "拼配" : bean.level.short,
+                                   subline: coverSub,
+                                   template: bean.preferredTemplate ?? store.settings.defaultTemplate,
+                                   isGreen: false,
+                                   thumbStyle: store.settings.thumbStyle,
                                    size: 56,
                                    cornerRadius: Theme.rThumb,
                                    statusDotColor: dotColor)
@@ -465,14 +471,6 @@ struct LibraryView: View {
             }
             .opacity(bean.isFinished ? 0.46 : 1)
             .contextMenu {
-                if !bean.isFinished && bean.weightGrams > 0 {
-                    let g = Int(store.settings.defaultBrewGrams)
-                    Button {
-                        store.consumeRoasted(bean.id, grams: store.settings.defaultBrewGrams)
-                    } label: {
-                        Label("扣减 \(g)g", systemImage: "minus.circle")
-                    }
-                }
                 if bean.isFinished {
                     Button { store.reopenRoasted(bean.id) } label: {
                         Label("恢复在喝", systemImage: "arrow.uturn.backward")
@@ -585,13 +583,20 @@ struct LibraryView: View {
         let thumb = store.image(named: g.labelImageFile)
         let origin = [g.country, g.region].filter { !$0.isEmpty }.joined(separator: " ")
         let subLine = [g.variety, g.altitude, g.importer].filter { !$0.isEmpty }.joined(separator: " · ")
+        let coverSub = !g.country.isEmpty ? g.country : g.process
 
         return HStack(alignment: .top, spacing: 13) {
             NavigationLink(value: NavDest.green(g.id)) {
-                PhotoThumbView(image: thumb,
-                               fallbackText: g.displayTitle,
+                BeanCoverThumb(photo: thumb,
+                               title: g.displayTitle,
+                               badge: "生豆",
+                               subline: coverSub,
+                               template: store.settings.defaultTemplate,
+                               isGreen: true,
+                               thumbStyle: store.settings.thumbStyle,
                                size: 56,
-                               cornerRadius: Theme.rThumb)
+                               cornerRadius: Theme.rThumb,
+                               statusDotColor: depleted ? nil : Theme.green)
             }
             .buttonStyle(.plain)
 
@@ -657,8 +662,10 @@ struct LibraryView: View {
         }
         .opacity(depleted ? 0.46 : 1)
         .contextMenu {
-            Button { sheetRoute = .quickRoast(g.id) } label: {
-                Label("烘一炉", systemImage: "flame")
+            if store.greens.count >= 2 {
+                Button { sheetRoute = .quickBlend(g.id) } label: {
+                    Label("拼配这支豆", systemImage: "square.stack.3d.up")
+                }
             }
             Button(role: .destructive) { pendingDelete = .green(g) } label: {
                 Label("删除生豆", systemImage: "trash")
@@ -671,20 +678,18 @@ struct LibraryView: View {
     private var bottomActions: [BrewBottomAction] {
         switch tab {
         case .roasted:
+            return [
+                BrewBottomAction(title: "录入熟豆", icon: "plus", emphasized: true) { sheetRoute = .newRoasted },
+            ]
+        case .green:
             if store.greens.isEmpty {
                 return [
-                    BrewBottomAction(title: "新建熟豆", icon: "plus", emphasized: true) { sheetRoute = .newRoasted },
-                    BrewBottomAction(title: "拍照录生豆", icon: "camera.viewfinder") { sheetRoute = .scan },
+                    BrewBottomAction(title: "录入生豆", icon: "plus", emphasized: true) { sheetRoute = .newGreen },
                 ]
             }
             return [
-                BrewBottomAction(title: "烘一炉", icon: "flame", emphasized: true) { sheetRoute = .newRoast },
-                BrewBottomAction(title: "新建熟豆", icon: "plus") { sheetRoute = .newRoasted },
-            ]
-        case .green:
-            return [
-                BrewBottomAction(title: "拍照录生豆", icon: "camera.viewfinder", emphasized: true) { sheetRoute = .scan },
-                BrewBottomAction(title: "手动新建", icon: "plus") { sheetRoute = .newGreen },
+                BrewBottomAction(title: "烘一炉", icon: "flame") { sheetRoute = .newRoast },
+                BrewBottomAction(title: "录入生豆", icon: "plus", emphasized: true) { sheetRoute = .newGreen },
             ]
         }
     }
@@ -695,8 +700,8 @@ struct LibraryView: View {
                 .font(Theme.text(13, weight: .medium))
                 .foregroundStyle(Theme.fg2)
             Text(tab == .green
-                 ? "点下方「拍照录生豆」，扫描贴纸自动入库"
-                 : "去生豆库点「烘一炉」，或直接新建熟豆生成豆卡")
+                 ? "点下方「录入生豆」，支持扫标签自动识别或手动填写"
+                 : "切到生豆页点「烘一炉」，或直接点下方「录入熟豆」")
                 .font(Theme.text(11.5))
                 .foregroundStyle(Theme.fg3)
                 .multilineTextAlignment(.center)
@@ -743,26 +748,28 @@ struct LibraryView: View {
             }
             .presentationDragIndicator(.visible)
         case .newRoast:
-            RoastEditor(batchID: nil, presetGreenID: store.greens.first?.id) { newRoastedID in
+            RoastEditor(batchID: nil, presetGreenID: nil) { newRoastedID in
                 tab = .roasted
-                navPath.append(.roasted(newRoastedID))
+                navPath.append(.roasted(newRoastedID, justRoasted: true))
             }
             .presentationDetents([.medium, .large])
             .presentationBackground(Theme.bg)
         case .quickRoast(let greenID):
-            RoastEditor(batchID: nil, presetGreenID: greenID) { newRoastedID in
+            RoastEditor(batchID: nil, presetGreenID: greenID, initialMode: .single) { newRoastedID in
                 tab = .roasted
-                navPath = [.roasted(newRoastedID)]
+                navPath = [.roasted(newRoastedID, justRoasted: true)]
             }
             .presentationDetents([.medium, .large])
             .presentationCornerRadius(22)
             .presentationDragIndicator(.hidden)
-        case .scan:
-            ScanSheet { newGreenID in
-                tab = .green
-                navPath = [.green(newGreenID)]
+        case .quickBlend(let greenID):
+            RoastEditor(batchID: nil, presetGreenID: greenID, initialMode: .blend) { newRoastedID in
+                tab = .roasted
+                navPath = [.roasted(newRoastedID, justRoasted: true)]
             }
-            .presentationDragIndicator(.visible)
+            .presentationDetents([.medium, .large])
+            .presentationCornerRadius(22)
+            .presentationDragIndicator(.hidden)
         case .settings:
             SettingsSheet()
                 .presentationDragIndicator(.visible)

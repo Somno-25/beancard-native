@@ -369,10 +369,26 @@ final class BeanStore {
         return bean
     }
 
+    /// 更新烘焙炉次，并同步关联熟豆的烘焙日期、烘焙度与净重/余量，避免炉次与熟豆快照脱节。
     func updateRoast(_ id: UUID, _ change: (inout RoastBatch) -> Void) {
         mutate { db in
             guard let i = db.roasts.firstIndex(where: { $0.id == id }) else { return }
+            let oldOutput = db.roasts[i].outputGrams
             change(&db.roasts[i])
+            let updated = db.roasts[i]
+            if let rid = updated.roastedID,
+               let ri = db.roasted.firstIndex(where: { $0.id == rid }) {
+                db.roasted[ri].roastDate = updated.roastDate
+                db.roasted[ri].level = updated.level
+                if updated.outputGrams > 0 && abs(updated.outputGrams - oldOutput) > 0.01 {
+                    let delta = updated.outputGrams - oldOutput
+                    db.roasted[ri].weightGrams = updated.outputGrams
+                    let nextRem = max(0, min(updated.outputGrams, db.roasted[ri].remainingGrams + delta))
+                    db.roasted[ri].remainingGrams = nextRem
+                    if nextRem > 0 { db.roasted[ri].isFinished = false }
+                }
+                db.roasted[ri].updatedAt = Date()
+            }
         }
     }
 

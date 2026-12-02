@@ -163,6 +163,21 @@ private struct AppearanceSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 7) {
+                    Text("列表与详情封面")
+                        .font(Theme.text(11.5, weight: .medium))
+                        .foregroundStyle(Theme.fg3)
+                    SegmentedPicker(items: ThumbStyle.allCases,
+                                    title: { $0.rawValue },
+                                    selection: Binding(
+                                        get: { store.settings.thumbStyle },
+                                        set: { next in store.updateSettings { $0.thumbStyle = next } }
+                                    ))
+                    Text("默认以迷你豆卡作为缩略图封面，拍过的实拍原图仍保留在详情页中可随时放大查看。")
+                        .font(Theme.text(11))
+                        .foregroundStyle(Theme.fg3)
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
                     Text("个人烘焙署名（印在豆卡与热敏豆签上）")
                         .font(Theme.text(11.5, weight: .medium))
                         .foregroundStyle(Theme.fg3)
@@ -709,11 +724,11 @@ private struct DataSettingsView: View {
                     exportData(includeImages: false)
                 }
                 hairline
-                actionRow("导入备份（豆卡 / Brew Guide）", "square.and.arrow.down", detail: "合并/恢复") {
+                actionRow("导入备份（豆卡 / Brew Guide）", "square.and.arrow.down", detail: "选文件") {
                     activeSheet = .importFile
                 }
                 hairline
-                actionRow("从剪贴板粘贴 JSON 导入", "doc.on.clipboard", detail: nil) {
+                actionRow("从剪贴板粘贴 JSON 导入", "doc.on.clipboard", detail: "粘文本") {
                     importFromClipboard()
                 }
                 hairline
