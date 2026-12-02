@@ -217,7 +217,7 @@ enum SupvanProtocol {
                           lengthMm: Int,
                           headDots: Int = t50HeadDots,
                           mirror: Bool = true,
-                          threshold: UInt8 = 180) -> Data? {
+                          threshold: UInt8 = 140) -> Data? {
         let targetW = min(headDots, max(8, widthMm * dotsPerMm))
         let targetH = max(8, lengthMm * dotsPerMm)
         let bytesPerLine = (headDots + 7) / 8
