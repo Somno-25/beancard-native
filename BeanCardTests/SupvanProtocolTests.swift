@@ -138,6 +138,8 @@ final class SupvanProtocolTests: XCTestCase {
         XCTAssertEqual(img.cgImage?.width, 320, "40mm @ 203 DPI 应 1:1 直出 320 像素宽")
         let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: img, widthMm: 40, lengthMm: 30, offsetXmm: -2.0))
         XCTAssertEqual(lines.count, 30 * 8 * 48)
+        let shiftedY = try XCTUnwrap(SupvanProtocol.rasterize(image: img, widthMm: 40, lengthMm: 30, offsetXmm: -2.0, offsetYmm: 1.0))
+        XCTAssertGreaterThanOrEqual(shiftedY.count, 30 * 8 * 48, "正值下移时不应裁掉底部边框")
 
         let buffers = SupvanProtocol.buildPrintBuffers(lines: lines, density: 8, paperType: .gap, printEnd: true)
         let job = SupvanProtocol.packJob(buffers: buffers, maxGroup: 4)

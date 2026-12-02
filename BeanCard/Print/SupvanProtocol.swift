@@ -256,23 +256,31 @@ enum SupvanProtocol {
         let headOffset = (headDots - targetW) / 2
         let dxDots = Int((offsetXmm * Double(dotsPerMm)).rounded())
         let dyDots = Int((offsetYmm * Double(dotsPerMm)).rounded())
-        var packed = [UInt8](repeating: 0, count: targetH * bytesPerLine)
+        let maxOutH = targetH + max(0, dyDots)
+        var packed = [UInt8](repeating: 0, count: maxOutH * bytesPerLine)
+        var lastInkRow = targetH - 1
 
         for y in 0..<targetH {
             let dstY = y + dyDots
-            guard dstY >= 0 && dstY < targetH else { continue }
+            guard dstY >= 0 && dstY < maxOutH else { continue }
             let rowBase = dstY * bytesPerLine
             let srcBase = y * targetW
+            var rowHasInk = false
             for x in 0..<targetW {
                 if grayPixels[srcBase + x] < threshold {
                     let dot = (mirror ? (targetW - 1 - x - dxDots) : (x + dxDots)) + headOffset
                     if dot >= 0 && dot < headDots {
                         packed[rowBase + (dot >> 3)] |= UInt8(1 << (dot & 7))
+                        rowHasInk = true
                     }
                 }
             }
+            if rowHasInk && dstY > lastInkRow {
+                lastInkRow = dstY
+            }
         }
-        return Data(packed)
+        let finalH = min(maxOutH, max(targetH, lastInkRow + 2))
+        return Data(packed.prefix(finalH * bytesPerLine))
     }
 
     /// 构造 4096 字节带校验和的打印缓冲列表（对齐 `t5080.ts:buildT5080Buffers`）。

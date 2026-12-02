@@ -16,7 +16,7 @@ struct ThermalPrintSheet: View {
     @State private var ignoreNoChip = true
     @State private var mirrorHead = true
     @State private var offsetXmm: Double = -2.0
-    @State private var offsetYmm: Double = 0.0
+    @State private var offsetYmm: Double = 1.0
     @State private var prefsLoaded = false
     @State private var showDebugLog = false
     @State private var toast: String?
@@ -162,13 +162,35 @@ struct ThermalPrintSheet: View {
                             }
 
                             BrewKVRow(label: "上下微调") {
-                                HStack(spacing: 10) {
-                                    Slider(value: $offsetYmm, in: -5...5, step: 0.5)
-                                        .tint(Theme.fg)
-                                    Text(String(format: "%+.1fmm", offsetYmm))
-                                        .font(Theme.monoSmall)
-                                        .foregroundStyle(Theme.fg)
-                                        .frame(width: 54, alignment: .trailing)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 10) {
+                                        Slider(value: $offsetYmm, in: -5...5, step: 0.5)
+                                            .tint(Theme.fg)
+                                        Text(String(format: "%+.1fmm", offsetYmm))
+                                            .font(Theme.monoSmall)
+                                            .foregroundStyle(Theme.fg)
+                                            .frame(width: 54, alignment: .trailing)
+                                    }
+                                    HStack(spacing: 8) {
+                                        ForEach([-1.0, 0.0, 1.0, 2.0], id: \.self) { preset in
+                                            let on = abs(offsetYmm - preset) < 0.01
+                                            Button {
+                                                offsetYmm = preset
+                                            } label: {
+                                                Text(preset == 0 ? "默认 0" : String(format: "%+.0fmm", preset))
+                                                    .font(Theme.text(11, weight: on ? .medium : .regular))
+                                                    .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 4)
+                                                    .background(on ? Theme.fg : Theme.panel,
+                                                                in: RoundedRectangle(cornerRadius: 4))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    Text("正值向下移，负值向上移（出纸偏上就往正调，不裁底边）")
+                                        .font(Theme.text(10.5))
+                                        .foregroundStyle(Theme.fg3)
                                 }
                             }
                         }

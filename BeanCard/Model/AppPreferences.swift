@@ -125,8 +125,8 @@ struct ThermalPrintSettings: Codable, Equatable {
     var paperTypeRaw: UInt8 = 1     // 1=间隙纸, 0=连续纸, 2=黑标纸
     var ignoreNoChip: Bool = true
     var mirrorHead: Bool = true
-    var offsetXmm: Double = -2.0    // 负值向左移，正值向右移（默认 -2mm 修正 T50 Pro 常见偏右）
-    var offsetYmm: Double = 0.0     // 负值向上移，正值向下移
+    var offsetXmm: Double = -2.0    // 负值向左移，正值向右移（默认 -2mm 修正 T50/T56 Pro 常见偏右）
+    var offsetYmm: Double = 1.0     // 负值向上移，正值向下移（默认 +1mm 居中修正偏上）
 
     init(defaultLabelSize: CardSize = .thermal40x30,
          density: Int = 8,
@@ -134,7 +134,7 @@ struct ThermalPrintSettings: Codable, Equatable {
          ignoreNoChip: Bool = true,
          mirrorHead: Bool = true,
          offsetXmm: Double = -2.0,
-         offsetYmm: Double = 0.0) {
+         offsetYmm: Double = 1.0) {
         self.defaultLabelSize = defaultLabelSize
         self.density = density
         self.paperTypeRaw = paperTypeRaw
@@ -157,7 +157,7 @@ struct ThermalPrintSettings: Codable, Equatable {
         ignoreNoChip = (try? c.decodeIfPresent(Bool.self, forKey: .ignoreNoChip)) ?? true
         mirrorHead = (try? c.decodeIfPresent(Bool.self, forKey: .mirrorHead)) ?? true
         offsetXmm = min(8, max(-8, (try? c.decodeIfPresent(Double.self, forKey: .offsetXmm)) ?? -2.0))
-        offsetYmm = min(5, max(-5, (try? c.decodeIfPresent(Double.self, forKey: .offsetYmm)) ?? 0.0))
+        offsetYmm = min(5, max(-5, (try? c.decodeIfPresent(Double.self, forKey: .offsetYmm)) ?? 1.0))
     }
 
     var paperType: SupvanProtocol.PaperType {
