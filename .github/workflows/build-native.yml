@@ -115,10 +115,10 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.6.5 · 垂直居中防裁边 + 全能签自动更新源首测）：
-              - **上下微调防裁切**：正值下移（`offsetYmm > 0`）自动顺延输出点阵行数并裁去末尾空行，确保底部圆角边框 100% 完整不被截断
-              - **上下微调快捷预设**：新增 `-1 / 0 / +1 / +2 mm` 一键对齐按钮，默认 `+1.0 mm` 修正 T56 Pro 实测偏上问题
-              - **全能签软件源自动同步**：发版后自动更新 `source` 分支的 `source.json`，手机端全能签下拉刷新即可一键更新签名
+            - 核心更新（v0.6.6 · 垂直居中防裁边 + 顶栏中英基线齐平 + 黄金阈值 125 + 全能签自动源）：
+              - **顶栏彻底水平齐平**：将黑底顶栏对齐从 `.center` 改为 `.firstTextBaseline`，消除纯英文签名与中文日期一高一低显“歪”的视觉错位
+              - **上下微调防裁切 + 快捷预设**：正值下移自动顺延行数绝不裁底边，新增 `-1 / 0 / +1 / +2 mm` 快捷按钮（新装默认 `+1.0 mm`）
+              - **二值化黄金阈值 `125`**：兼顾不糊笔画与细横不断笔；发版后自动更新全能签 `source.json` 软件源
 
       - name: 更新全能签 / AltStore 软件源 (source.json)
         if: github.ref == 'refs/heads/main'

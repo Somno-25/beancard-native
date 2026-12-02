@@ -518,8 +518,8 @@ private struct ThermalLabelView: View {
             Color.white
 
             VStack(spacing: 0) {
-                // 反白实心黑顶栏（圆角裁切匹配模切纸边，适当加高避免贴边和热晕吞字）
-                HStack(alignment: .center, spacing: 6) {
+                // 反白实心黑顶栏（圆角裁切匹配模切纸边，用 .firstTextBaseline 让纯英文签名与中文日期严格水平齐平）
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(spec.defaultHeaderTitle)
                         .font(.system(size: 11.5, weight: .bold))
                         .tracking(0.6)
@@ -632,8 +632,8 @@ private struct ThermalLabelView: View {
             Color.white
 
             VStack(spacing: 0) {
-                // 反白实心黑顶栏：贴在深浅豆袋上都极有辨识度，热敏模式下自动裁出圆角
-                HStack(alignment: .center, spacing: 6) {
+                // 反白实心黑顶栏：贴在深浅豆袋上都极有辨识度，热敏模式下自动裁出圆角，基线对齐防止中英一高一低
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(spec.defaultHeaderTitle)
                         .font(.system(size: isThermal ? 11 : 10, weight: .bold))
                         .tracking(0.8)
