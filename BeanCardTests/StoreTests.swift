@@ -397,4 +397,124 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(decoded.thermalPrint.ignoreNoChip)
         XCTAssertTrue(decoded.thermalPrint.mirrorHead)
     }
+
+    func testBrewGuideImportMergeAndDedup() throws {
+        let store = BeanStore(file: tempFile)
+        var existing = GreenBean()
+        existing.name = "豆卡原有生豆"
+        existing.weightGrams = 500
+        store.addGreen(existing)
+
+        // 生成一张合法的 16x16 Base64 JPEG 用于验证 Brew Guide 豆袋图还原
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16))
+        let img = renderer.image { ctx in
+            UIColor.systemOrange.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        }
+        let b64 = try XCTUnwrap(img.jpegData(compressionQuality: 0.8)?.base64EncodedString())
+        let dataURL = "data:image/jpeg;base64,\(b64)"
+
+        let bgJSON = """
+        {
+          "exportDate": "2026-12-02T05:00:00+08:00",
+          "data": {
+            "coffeeBeans": [
+              {
+                "id": "bg-green-1",
+                "timestamp": 1764600000000,
+                "name": "蓝色火山庄园",
+                "roaster": "生豆商X",
+                "beanState": "green",
+                "capacity": "1000",
+                "remaining": "750",
+                "price": "120",
+                "purchaseDate": "2026-11-10",
+                "flavor": ["杏脯", "黄桃", "草莓"],
+                "image": "\(dataURL)",
+                "blendComponents": [{
+                  "country": "哥斯达黎加",
+                  "region": "西部山谷",
+                  "process": "厌氧日晒",
+                  "variety": ["埃塞原生种", "Heirloom"],
+                  "altitude": "1650-1700M"
+                }]
+              },
+              {
+                "id": "bg-roasted-1",
+                "timestamp": 1764650000000,
+                "name": "蓝色火山 浅烘一锅",
+                "beanState": "roasted",
+                "sourceGreenBeanId": "bg-green-1",
+                "roastLevel": "浅度烘焙",
+                "roastDate": "2026-11-28",
+                "capacity": "200",
+                "remaining": "0",
+                "price": "68",
+                "flavor": ["杏脯", "红糖"],
+                "overallRating": 4.5,
+                "notes": "甜感突出",
+                "blendComponents": [{
+                  "country": "哥斯达黎加",
+                  "process": "厌氧日晒"
+                }]
+              },
+              {
+                "id": "bg-blend-1",
+                "timestamp": 1764660000000,
+                "name": "冬日意式拼配",
+                "beanType": "espresso",
+                "roastLevel": "中深烘焙",
+                "roastDate": "2026-11-29",
+                "capacity": "250",
+                "remaining": "180",
+                "flavor": ["黑巧", "榛果"],
+                "blendComponents": [
+                  { "percentage": 60, "country": "巴西", "process": "日晒" },
+                  { "percentage": 40, "country": "埃塞俄比亚", "process": "水洗" }
+                ]
+              }
+            ]
+          }
+        }
+        """
+
+        let payload = Data(bgJSON.utf8)
+        XCTAssertTrue(BrewGuideImport.isBrewGuideJSON(payload))
+
+        let s1 = try store.mergeBrewGuideBackup(payload)
+        XCTAssertEqual(s1.addedGreens, 1)
+        XCTAssertEqual(s1.addedRoasted, 2)
+        XCTAssertEqual(s1.savedImages, 1)
+        XCTAssertEqual(s1.skippedDuplicates, 0)
+
+        // 原有生豆不能被覆盖
+        XCTAssertEqual(store.greens.count, 2)
+        let importedGreen = try XCTUnwrap(store.greens.first { $0.name == "蓝色火山庄园" })
+        XCTAssertEqual(importedGreen.weightGrams, 750, accuracy: 0.01)
+        XCTAssertEqual(importedGreen.pricePerKg, 120, accuracy: 0.5)
+        XCTAssertEqual(importedGreen.country, "哥斯达黎加")
+        XCTAssertEqual(importedGreen.variety, "埃塞原生种 / Heirloom")
+        XCTAssertNotNil(store.image(named: importedGreen.labelImageFile))
+
+        // 熟豆外键 & 喝完状态
+        let single = try XCTUnwrap(store.roasted.first { $0.name == "蓝色火山 浅烘一锅" })
+        XCTAssertEqual(single.greenID, importedGreen.id)
+        XCTAssertEqual(single.level, .light)
+        XCTAssertTrue(single.isFinished)
+        XCTAssertTrue(single.story.contains("4.5/5"))
+
+        // 拼配熟豆
+        let blend = try XCTUnwrap(store.roasted.first { $0.name == "冬日意式拼配" })
+        XCTAssertTrue(blend.isBlend)
+        XCTAssertEqual(blend.components.count, 2)
+        XCTAssertEqual(blend.components[0].percentage, 60)
+        XCTAssertEqual(blend.remainingGrams, 180, accuracy: 0.01)
+
+        // 重复导入同一份文件应全部去重跳过
+        let s2 = try store.mergeBrewGuideBackup(payload)
+        XCTAssertEqual(s2.totalAdded, 0)
+        XCTAssertEqual(s2.skippedDuplicates, 3)
+        XCTAssertEqual(store.greens.count, 2)
+        XCTAssertEqual(store.roasted.count, 2)
+    }
 }

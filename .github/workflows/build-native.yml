@@ -115,10 +115,10 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.6.6 · 垂直居中防裁边 + 顶栏中英基线齐平 + 黄金阈值 125 + 全能签自动源）：
-              - **顶栏彻底水平齐平**：将黑底顶栏对齐从 `.center` 改为 `.firstTextBaseline`，消除纯英文签名与中文日期一高一低显“歪”的视觉错位
-              - **上下微调防裁切 + 快捷预设**：正值下移自动顺延行数绝不裁底边，新增 `-1 / 0 / +1 / +2 mm` 快捷按钮（新装默认 `+1.0 mm`）
-              - **二值化黄金阈值 `125`**：兼顾不糊笔画与细横不断笔；发版后自动更新全能签 `source.json` 软件源
+            - 核心更新（v0.7.0 · 支持 Brew Guide 备份一键合并导入）：
+              - **Brew Guide 无损合并导入**：在「设置 → 数据与诊断」直接选择 Brew Guide 导出的 JSON 备份，自动分流生豆/熟豆、完整映射单品产地与多成分拼配占比、还原生豆来源外键与内置 Base64 豆袋照片
+              - **安全去重不覆盖**：与豆卡现有数据智能合并，重复导入同一份 Brew Guide 备份自动跳过重复项，绝不冲掉已有记录
+              - **全能签自动更新源**：发版完成后自动同步 `source.json`，手机端全能签下拉刷新即可一键覆盖更新
 
       - name: 更新全能签 / AltStore 软件源 (source.json)
         if: github.ref == 'refs/heads/main'

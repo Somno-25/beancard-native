@@ -400,6 +400,19 @@ final class BeanStore {
         return imgCount
     }
 
+    /// 合并导入 `brew-guide` 备份 JSON（保留现有豆卡数据，自动去重并还原照片）。
+    @discardableResult
+    func mergeBrewGuideBackup(_ data: Data) throws -> BrewGuideImport.Summary {
+        var copy = database
+        let summary = try BrewGuideImport.merge(from: data, into: &copy) { [weak self] img in
+            self?.savePhoto(img)
+        }
+        if summary.totalAdded > 0 {
+            mutate { $0 = copy.migrated() }
+        }
+        return summary
+    }
+
     func exportJSON() throws -> Data {
         try file.exportData(database)
     }

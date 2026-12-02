@@ -644,11 +644,15 @@ private struct DataSettingsView: View {
                     importPicker = true
                 }
                 hairline
+                actionRow("导入 Brew Guide 备份（合并）", "arrow.down.doc", detail: "生熟豆/图") {
+                    importPicker = true
+                }
+                hairline
                 actionRow("运行与崩溃记录", "ant", detail: CrashLog.read().isEmpty ? "无" : "有记录") {
                     showCrash = true
                 }
 
-                Text("自签版卸载会清空沙盒，建议偶尔导出一份完整备份到「文件 / iCloud 云盘」（备份不含 API Key）。")
+                Text("支持直接导入 Brew Guide 导出的 JSON 备份（自动合并生熟豆、拼配与豆袋照片，不覆盖已有记录）。自签版卸载会清空沙盒，建议偶尔导出完整备份到「文件 / iCloud 云盘」（备份不含 API Key）。")
                     .font(Theme.text(11))
                     .foregroundStyle(Theme.fg3)
                     .padding(.top, 14)
@@ -788,8 +792,13 @@ private struct DataSettingsView: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let data = try Data(contentsOf: url)
-                let imagesRestored = try store.importBackup(data)
-                showToast(imagesRestored > 0 ? "已导入（恢复 \(imagesRestored) 张照片）" : "已导入数据")
+                if BrewGuideImport.isBrewGuideJSON(data) {
+                    let summary = try store.mergeBrewGuideBackup(data)
+                    showToast(summary.message)
+                } else {
+                    let imagesRestored = try store.importBackup(data)
+                    showToast(imagesRestored > 0 ? "已导入（恢复 \(imagesRestored) 张照片）" : "已导入数据")
+                }
             } catch {
                 errorText = "这个文件读不进来：\(error.localizedDescription)"
             }
