@@ -510,93 +510,95 @@ private struct ThermalLabelView: View {
     }
 
     /// 40×30mm 横版圆角小贴纸（320×240 dots @ 203 DPI）：
-    /// 保持「黑顶栏 → 粗豆名 → 一行参数 → 醒目风味 → 极简条码底条」原版结构，仅放大字号并适配模切圆角。
+    /// 完整保留「黑顶栏 → 粗豆名 → 参数区 → 醒目风味 → 极简条码底条」原版结构，
+    /// 结合实拍优化：顶栏加高留白防吃字、参数允许 2 行避免压缩截断、风味区放大并采用更清透的字重。
     private var landscape40x30Body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return ZStack {
             Color.white
 
             VStack(spacing: 0) {
-                // 反白实心黑顶栏（圆角裁切匹配模切纸边，字重用 .heavy 防止 203 DPI 热晕吞笔画）
+                // 反白实心黑顶栏（圆角裁切匹配模切纸边，适当加高避免贴边和热晕吞字）
                 HStack(alignment: .center, spacing: 6) {
                     Text(spec.defaultHeaderTitle)
-                        .font(.system(size: 10.5, weight: .heavy))
-                        .tracking(0.5)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .tracking(0.6)
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     Text("\(spec.roast) · \(spec.dateText)")
-                        .font(.system(size: 10.5, weight: .heavy).monospacedDigit())
+                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.85)
                 }
-                .padding(.horizontal, innerPad)
-                .padding(.vertical, 4.5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5.5)
                 .background(Color.black)
 
                 // 粗豆名 + 右侧净重/评分小章
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .center, spacing: 6) {
                     Text(spec.displayTitle)
-                        .font(.system(size: 19, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(Color.black)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Spacer(minLength: 4)
                     if spec.score > 0 {
                         Text("SCA \(String(format: "%.1f", spec.score))")
-                            .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                            .font(.system(size: 11, weight: .bold).monospacedDigit())
                             .foregroundStyle(Color.white)
-                            .padding(.horizontal, 5)
+                            .padding(.horizontal, 5.5)
                             .padding(.vertical, 2)
                             .background(Color.black, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
                     } else if !spec.weightText.isEmpty {
                         Text(spec.weightText)
-                            .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Color.black)
-                            .padding(.horizontal, 5)
+                            .padding(.horizontal, 5.5)
                             .padding(.vertical, 1.5)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .stroke(Color.black, lineWidth: 1.2)
+                                    .stroke(Color.black, lineWidth: 1.1)
                             )
                     }
                 }
-                .padding(.horizontal, innerPad)
-                .padding(.top, 5.5)
+                .padding(.horizontal, 9)
+                .padding(.top, 5)
                 .padding(.bottom, 4.5)
 
                 solidRule
 
-                // 一行紧凑产地/处理/品种/海拔
+                // 产地/处理/品种/海拔：放开到最多 2 行 + .medium 字重，不再被压成蚂蚁字或截出 ...
                 let metaLine = [spec.compactOrigin, spec.process, spec.variety, spec.altitude]
                     .filter { !$0.isEmpty }
                     .joined(separator: " · ")
                 Text(metaLine.isEmpty ? spec.roastFull : metaLine)
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Color.black)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.86)
+                    .lineSpacing(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, innerPad)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
 
                 solidRule
 
-                // 风味主区（最多两行，放大字号易读）
+                // 风味主区（放大字号 + .semibold 防笔画堵死，充分利用主区空间）
                 VStack(alignment: .leading, spacing: 2.5) {
                     let notes = spec.flavors.isEmpty ? ["待杯测记录"] : spec.flavors
                     Text(notes.joined(separator: " / "))
-                        .font(.system(size: 14.5, weight: .bold))
+                        .font(.system(size: 16.5, weight: .semibold))
                         .foregroundStyle(Color.black)
                         .lineLimit(2)
-                        .minimumScaleFactor(0.82)
-                        .lineSpacing(2)
+                        .minimumScaleFactor(0.84)
+                        .lineSpacing(3)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.horizontal, innerPad)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
 
                 solidRule
 
@@ -610,16 +612,16 @@ private struct ThermalLabelView: View {
                         .filter { !$0.isEmpty }
                         .joined(separator: " · ")
                     Text(tail)
-                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color.black)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
-                .padding(.horizontal, innerPad)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
             }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.black, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.black, lineWidth: 1.4))
             .padding(outerInset)
         }
     }
@@ -782,12 +784,12 @@ private struct ThermalLabelView: View {
     private func gridCell(_ label: String, _ value: String, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2.5) {
             Text(label)
-                .font(.system(size: isThermal ? 9.5 : 8, weight: .bold))
+                .font(.system(size: isThermal ? 9.5 : 8, weight: .semibold))
                 .foregroundStyle(Color.black)
             Text(value.isEmpty ? "—" : value)
                 .font(mono
-                      ? .system(size: isThermal ? 12.5 : 11.5, weight: .bold).monospacedDigit()
-                      : .system(size: isThermal ? 12.5 : 11.5, weight: .bold))
+                      ? .system(size: isThermal ? 12.5 : 11.5, weight: .semibold).monospacedDigit()
+                      : .system(size: isThermal ? 12.5 : 11.5, weight: .semibold))
                 .foregroundStyle(Color.black)
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
