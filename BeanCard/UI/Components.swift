@@ -985,7 +985,7 @@ struct BrewUnderlineFlavorStep: View {
     @FocusState private var focused: Bool
 
     private var suggestions: [String] {
-        Flavor.presets.filter { !selected.contains($0) }
+        Flavor.allCases.map(\.rawValue).filter { !selected.contains($0) }
     }
 
     var body: some View {
