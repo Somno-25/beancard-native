@@ -228,7 +228,9 @@ final class SupvanBLEPrinter: NSObject {
                       density: Int = 8,
                       paperType: SupvanProtocol.PaperType = .gap,
                       ignoreNoChip: Bool = true,
-                      mirror: Bool = true) async throws {
+                      mirror: Bool = true,
+                      offsetXmm: Double = 0,
+                      offsetYmm: Double = 0) async throws {
         guard activePeripheral != nil, writeChar != nil else {
             throw PrinterError.notConnected
         }
@@ -239,7 +241,9 @@ final class SupvanBLEPrinter: NSObject {
                                                    widthMm: widthMm,
                                                    lengthMm: lengthMm,
                                                    headDots: SupvanProtocol.t50HeadDots,
-                                                   mirror: mirror) else {
+                                                   mirror: mirror,
+                                                   offsetXmm: offsetXmm,
+                                                   offsetYmm: offsetYmm) else {
             state = .connected(printerName)
             throw PrinterError.rasterFailed
         }
@@ -251,7 +255,7 @@ final class SupvanBLEPrinter: NSObject {
                                                        printEnd: true)
         let job = SupvanProtocol.packJob(buffers: buffers, maxGroup: 4)
         let totalCompressed = job.chunks.reduce(0) { $0 + $1.count }
-        log("点阵打包完成：\(widthMm)×\(lengthMm)mm，\(job.bufferCount) 缓冲 → \(job.chunks.count) 块 LZMA（共 \(totalCompressed) B，速度 \(job.speed)）")
+        log("点阵打包完成：\(widthMm)×\(lengthMm)mm（偏移 X:\(String(format: "%.1f", offsetXmm))mm Y:\(String(format: "%.1f", offsetYmm))mm），\(job.bufferCount) 缓冲 → \(job.chunks.count) 块 LZMA（共 \(totalCompressed) B）")
 
         do {
             // 1. CHECK_DEVICE + 等待就绪

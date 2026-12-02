@@ -134,8 +134,9 @@ final class SupvanProtocolTests: XCTestCase {
         let spec = CardSpec(roasted: bean,
                             roasterSignature: "自烘",
                             style: CardStyle(template: .thermal, size: .thermal40x30))
-        let img = try XCTUnwrap(CardExporter.renderPNG(spec: spec))
-        let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: img, widthMm: 40, lengthMm: 30))
+        let img = try XCTUnwrap(CardExporter.renderThermalPNG(spec: spec, widthMm: 40, lengthMm: 30))
+        XCTAssertEqual(img.cgImage?.width, 320, "40mm @ 203 DPI 应 1:1 直出 320 像素宽")
+        let lines = try XCTUnwrap(SupvanProtocol.rasterize(image: img, widthMm: 40, lengthMm: 30, offsetXmm: -2.0))
         XCTAssertEqual(lines.count, 30 * 8 * 48)
 
         let buffers = SupvanProtocol.buildPrintBuffers(lines: lines, density: 8, paperType: .gap, printEnd: true)

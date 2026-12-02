@@ -15,6 +15,8 @@ struct ThermalPrintSheet: View {
     @State private var paperType: SupvanProtocol.PaperType = .gap
     @State private var ignoreNoChip = true
     @State private var mirrorHead = true
+    @State private var offsetXmm: Double = -2.0
+    @State private var offsetYmm: Double = 0.0
     @State private var prefsLoaded = false
     @State private var showDebugLog = false
     @State private var toast: String?
@@ -125,6 +127,50 @@ struct ThermalPrintSheet: View {
                                 }
                                 .tint(Theme.fg)
                             }
+
+                            BrewKVRow(label: "左右微调") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 10) {
+                                        Slider(value: $offsetXmm, in: -8...8, step: 0.5)
+                                            .tint(Theme.fg)
+                                        Text(String(format: "%+.1fmm", offsetXmm))
+                                            .font(Theme.monoSmall)
+                                            .foregroundStyle(Theme.fg)
+                                            .frame(width: 54, alignment: .trailing)
+                                    }
+                                    HStack(spacing: 8) {
+                                        ForEach([-4.0, -2.0, 0.0, 2.0], id: \.self) { preset in
+                                            let on = abs(offsetXmm - preset) < 0.01
+                                            Button {
+                                                offsetXmm = preset
+                                            } label: {
+                                                Text(preset == 0 ? "居中 0" : String(format: "%+.0fmm", preset))
+                                                    .font(Theme.text(11, weight: on ? .medium : .regular))
+                                                    .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 4)
+                                                    .background(on ? Theme.fg : Theme.panel,
+                                                                in: RoundedRectangle(cornerRadius: 4))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    Text("负值向左移，正值向右移（出纸偏右就往左调）")
+                                        .font(Theme.text(10.5))
+                                        .foregroundStyle(Theme.fg3)
+                                }
+                            }
+
+                            BrewKVRow(label: "上下微调") {
+                                HStack(spacing: 10) {
+                                    Slider(value: $offsetYmm, in: -5...5, step: 0.5)
+                                        .tint(Theme.fg)
+                                    Text(String(format: "%+.1fmm", offsetYmm))
+                                        .font(Theme.monoSmall)
+                                        .foregroundStyle(Theme.fg)
+                                        .frame(width: 54, alignment: .trailing)
+                                }
+                            }
                         }
                         .padding(.vertical, 16)
 
@@ -230,6 +276,8 @@ struct ThermalPrintSheet: View {
                     paperType = tp.paperType
                     ignoreNoChip = tp.ignoreNoChip
                     mirrorHead = tp.mirrorHead
+                    offsetXmm = tp.offsetXmm
+                    offsetYmm = tp.offsetYmm
                     prefsLoaded = true
                 }
                 if !printer.state.isConnected {
@@ -241,6 +289,8 @@ struct ThermalPrintSheet: View {
             .onChange(of: paperType) { _, v in store.updateSettings { $0.thermalPrint.paperType = v } }
             .onChange(of: ignoreNoChip) { _, v in store.updateSettings { $0.thermalPrint.ignoreNoChip = v } }
             .onChange(of: mirrorHead) { _, v in store.updateSettings { $0.thermalPrint.mirrorHead = v } }
+            .onChange(of: offsetXmm) { _, v in store.updateSettings { $0.thermalPrint.offsetXmm = v } }
+            .onChange(of: offsetYmm) { _, v in store.updateSettings { $0.thermalPrint.offsetYmm = v } }
             .onDisappear {
                 printer.stopScan()
             }
@@ -357,19 +407,23 @@ struct ThermalPrintSheet: View {
             showToast("请先点击上方设备连接蓝牙")
             return
         }
-        guard let image = CardExporter.renderPNG(spec: printSpec) else {
+        let mm = labelSize.millimeters
+        let wMm = Int(mm.width.rounded())
+        let hMm = Int(mm.height.rounded())
+        guard let image = CardExporter.renderThermalPNG(spec: printSpec, widthMm: wMm, lengthMm: hMm) else {
             errorText = "热敏标签渲染失败。"
             return
         }
-        let mm = labelSize.millimeters
         do {
             try await printer.printSticker(image: image,
-                                           widthMm: Int(mm.width.rounded()),
-                                           lengthMm: Int(mm.height.rounded()),
+                                           widthMm: wMm,
+                                           lengthMm: hMm,
                                            density: Int(density),
                                            paperType: paperType,
                                            ignoreNoChip: ignoreNoChip,
-                                           mirror: mirrorHead)
+                                           mirror: mirrorHead,
+                                           offsetXmm: offsetXmm,
+                                           offsetYmm: offsetYmm)
             showToast("已发送到硕方打印机")
         } catch {
             errorText = error.localizedDescription

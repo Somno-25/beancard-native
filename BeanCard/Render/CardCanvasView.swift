@@ -517,17 +517,17 @@ private struct ThermalLabelView: View {
             Color.white
 
             VStack(spacing: 0) {
-                // 反白实心黑顶栏（圆角裁切匹配模切纸边）
+                // 反白实心黑顶栏（圆角裁切匹配模切纸边，字重用 .heavy 防止 203 DPI 热晕吞笔画）
                 HStack(alignment: .center, spacing: 6) {
                     Text(spec.defaultHeaderTitle)
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(0.6)
+                        .font(.system(size: 10.5, weight: .heavy))
+                        .tracking(0.5)
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                     Spacer(minLength: 4)
                     Text("\(spec.roast) · \(spec.dateText)")
-                        .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                        .font(.system(size: 10.5, weight: .heavy).monospacedDigit())
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)

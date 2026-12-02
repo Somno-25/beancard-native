@@ -34,6 +34,18 @@ enum CardExporter {
         return renderer.uiImage
     }
 
+    /// 专供 203 DPI 热敏直打：直接按物理点阵尺寸（`widthMm*8 × lengthMm*8`）1:1 矢量光栅化，
+    /// 彻底避免先出 3x 大图再非整数降采样带来的发糊和笔画断层。
+    static func renderThermalPNG(spec: CardSpec, widthMm: Int, lengthMm: Int) -> UIImage? {
+        let targetW = min(SupvanProtocol.t50HeadDots, max(8, widthMm * SupvanProtocol.dotsPerMm))
+        let canvas = spec.style.size.canvasSize
+        let view = CardCanvasView(spec: spec)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = CGFloat(targetW) / max(canvas.width, 1)
+        renderer.isOpaque = true
+        return renderer.uiImage
+    }
+
     /// 渲染精确毫米尺寸的矢量 PDF 数据。
     static func renderPDF(spec: CardSpec) -> Data? {
         let canvas = spec.style.size.canvasSize

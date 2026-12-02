@@ -211,13 +211,15 @@ enum SupvanProtocol {
     // MARK: - 1-bit 点阵转换与 4096 字节缓冲
 
     /// 把 `UIImage` 渲染到精确物理点阵（T50 有效打印宽 384 dots / 48 bytes per line，203 DPI），
-    /// 按硕方打印头方向水平居中 + 镜像（dot 0 位于右侧）并按列 LSB-first 打包。
+    /// 按硕方打印头方向水平居中 + 镜像（dot 0 位于右侧）并支持毫米级左右/上下微调，最后按列 LSB-first 打包。
     static func rasterize(image: UIImage,
                           widthMm: Int,
                           lengthMm: Int,
                           headDots: Int = t50HeadDots,
                           mirror: Bool = true,
-                          threshold: UInt8 = 140) -> Data? {
+                          threshold: UInt8 = 165,
+                          offsetXmm: Double = 0,
+                          offsetYmm: Double = 0) -> Data? {
         let targetW = min(headDots, max(8, widthMm * dotsPerMm))
         let targetH = max(8, lengthMm * dotsPerMm)
         let bytesPerLine = (headDots + 7) / 8
@@ -237,7 +239,9 @@ enum SupvanProtocol {
             }
             ctx.setFillColor(gray: 1.0, alpha: 1.0)
             ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: targetH))
-            ctx.interpolationQuality = .high
+            let srcW = image.cgImage?.width ?? 0
+            let isExact1to1 = abs(srcW - targetW) <= 2
+            ctx.interpolationQuality = isExact1to1 ? .none : .high
 
             // UIImage 用 UIKit 坐标翻转画进灰度上下文，保证文字正向且等比完整落入贴纸范围
             UIGraphicsPushContext(ctx)
@@ -250,14 +254,18 @@ enum SupvanProtocol {
         guard ok else { return nil }
 
         let headOffset = (headDots - targetW) / 2
+        let dxDots = Int((offsetXmm * Double(dotsPerMm)).rounded())
+        let dyDots = Int((offsetYmm * Double(dotsPerMm)).rounded())
         var packed = [UInt8](repeating: 0, count: targetH * bytesPerLine)
 
         for y in 0..<targetH {
-            let rowBase = y * bytesPerLine
+            let dstY = y + dyDots
+            guard dstY >= 0 && dstY < targetH else { continue }
+            let rowBase = dstY * bytesPerLine
             let srcBase = y * targetW
             for x in 0..<targetW {
                 if grayPixels[srcBase + x] < threshold {
-                    let dot = (mirror ? (targetW - 1 - x) : x) + headOffset
+                    let dot = (mirror ? (targetW - 1 - x - dxDots) : (x + dxDots)) + headOffset
                     if dot >= 0 && dot < headDots {
                         packed[rowBase + (dot >> 3)] |= UInt8(1 << (dot & 7))
                     }
