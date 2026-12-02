@@ -110,7 +110,7 @@ struct RoastedDetailView: View {
                 }
             case .fullPhoto:
                 if let bean, let img = store.image(named: store.effectivePhotoFile(for: bean)) {
-                    PhotoLightbox(image: img)
+                    FullImageViewer(image: img, title: "\(bean.displayTitle) · 照片")
                 }
             }
         }
