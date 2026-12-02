@@ -497,8 +497,8 @@ private struct ThermalLabelView: View {
     private var isThermal: Bool { spec.style.size.isThermal }
     private var isLandscape: Bool { spec.style.size.isLandscapeThermal }
     private var isSquare: Bool { spec.style.size == .square }
-    private var outerInset: CGFloat { isLandscape ? 5 : (isThermal ? 6 : 12) }
-    private var innerPad: CGFloat { isLandscape ? 10 : (isThermal ? 10 : 14) }
+    private var outerInset: CGFloat { isLandscape ? 4 : (isThermal ? 6 : 12) }
+    private var innerPad: CGFloat { isLandscape ? 8 : (isThermal ? 9 : 14) }
     private var cornerRadius: CGFloat { isThermal ? 12 : 0 }
 
     var body: some View {
@@ -509,99 +509,114 @@ private struct ThermalLabelView: View {
         }
     }
 
-    /// 40×30mm 横版圆角小贴纸专属大字排版（320×240 dots @ 203 DPI）：
-    /// 去掉易糊的黑底小字与占高度的假条码，留足圆角安全边距，核心信息全部 ≥15–24 dots（2–3mm），203 DPI 清晰锐利。
+    /// 40×30mm 横版圆角小贴纸（320×240 dots @ 203 DPI）：
+    /// 保持「黑顶栏 → 粗豆名 → 一行参数 → 醒目风味 → 极简条码底条」原版结构，仅放大字号并适配模切圆角。
     private var landscape40x30Body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return ZStack {
             Color.white
 
-            VStack(alignment: .leading, spacing: 0) {
-                // 1) 主标题：大号粗体豆名（21pt ≈ 24 dots / 3mm）
-                Text(spec.displayTitle)
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(Color.black)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.80)
-                    .lineSpacing(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, innerPad)
-                    .padding(.top, 9)
-                    .padding(.bottom, 6)
-
-                Rectangle().fill(Color.black).frame(height: 1.5)
-                    .padding(.horizontal, innerPad)
-
-                // 2) 精简关键参数（最多取 3 项，避免硬挤缩字）
-                let rawParams: [String] = spec.isGreenBean
-                    ? [spec.compactOrigin, spec.process, spec.moisture.isEmpty ? spec.variety : "含水\(spec.moisture)"]
-                    : [spec.compactOrigin, spec.process, spec.variety]
-                let metaLine = rawParams
-                    .filter { !$0.isEmpty }
-                    .prefix(3)
-                    .joined(separator: " · ")
-
-                if !metaLine.isEmpty {
-                    Text(metaLine)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.black)
+            VStack(spacing: 0) {
+                // 反白实心黑顶栏（圆角裁切匹配模切纸边）
+                HStack(alignment: .center, spacing: 6) {
+                    Text(spec.defaultHeaderTitle)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, innerPad)
-                        .padding(.top, 6)
+                    Spacer(minLength: 4)
+                    Text("\(spec.roast) · \(spec.dateText)")
+                        .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
+                .padding(.horizontal, innerPad)
+                .padding(.vertical, 4.5)
+                .background(Color.black)
 
-                // 3) 风味主区（大字清晰，最多两行）
-                let notes = spec.flavors.isEmpty
-                    ? [spec.isGreenBean ? (spec.importer.isEmpty ? "生豆库存" : spec.importer) : "待杯测记录"]
-                    : Array(spec.flavors.prefix(4))
-                Text(notes.joined(separator: " / "))
-                    .font(.system(size: 15.5, weight: .bold))
-                    .foregroundStyle(Color.black)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.82)
-                    .lineSpacing(2.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, innerPad)
-                    .padding(.top, 6)
-
-                Spacer(minLength: 4)
-
-                Rectangle().fill(Color.black).frame(height: 1)
-                    .padding(.horizontal, innerPad)
-
-                // 4) 底部大字信息条：烘焙度/生豆 + 日期 + 净重/评分章
-                HStack(alignment: .center, spacing: 6) {
-                    let leftTag = spec.isGreenBean ? "生豆" : spec.roast
-                    Text("\(leftTag) · \(spec.dateText)")
-                        .font(.system(size: 13, weight: .bold).monospacedDigit())
+                // 粗豆名 + 右侧净重/评分小章
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(spec.displayTitle)
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(Color.black)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.75)
                     Spacer(minLength: 4)
                     if spec.score > 0 {
                         Text("SCA \(String(format: "%.1f", spec.score))")
-                            .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                            .font(.system(size: 10.5, weight: .bold).monospacedDigit())
                             .foregroundStyle(Color.white)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
                     } else if !spec.weightText.isEmpty {
                         Text(spec.weightText)
-                            .font(.system(size: 13, weight: .bold).monospacedDigit())
+                            .font(.system(size: 11.5, weight: .bold).monospacedDigit())
                             .foregroundStyle(Color.black)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .stroke(Color.black, lineWidth: 1.25)
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .stroke(Color.black, lineWidth: 1.2)
                             )
                     }
                 }
                 .padding(.horizontal, innerPad)
-                .padding(.top, 5)
-                .padding(.bottom, 8)
+                .padding(.top, 5.5)
+                .padding(.bottom, 4.5)
+
+                solidRule
+
+                // 一行紧凑产地/处理/品种/海拔
+                let metaLine = [spec.compactOrigin, spec.process, spec.variety, spec.altitude]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+                Text(metaLine.isEmpty ? spec.roastFull : metaLine)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, innerPad)
+                    .padding(.vertical, 4)
+
+                solidRule
+
+                // 风味主区（最多两行，放大字号易读）
+                VStack(alignment: .leading, spacing: 2.5) {
+                    let notes = spec.flavors.isEmpty ? ["待杯测记录"] : spec.flavors
+                    Text(notes.joined(separator: " / "))
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundStyle(Color.black)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.82)
+                        .lineSpacing(2)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.horizontal, innerPad)
+                .padding(.vertical, 4)
+
+                solidRule
+
+                // 底部极简条码 + 批号
+                HStack(alignment: .center, spacing: 8) {
+                    BarcodeStripView(widths: Array(spec.barcodeWidths.prefix(16)),
+                                     color: .black,
+                                     height: 11)
+                    Spacer(minLength: 4)
+                    let tail = [spec.batchCode, spec.lossRateText]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                    Text(tail)
+                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Color.black)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .padding(.horizontal, innerPad)
+                .padding(.vertical, 4)
             }
             .clipShape(shape)
             .overlay(shape.strokeBorder(Color.black, lineWidth: 1.5))
@@ -713,19 +728,17 @@ private struct ThermalLabelView: View {
 
                 solidRule
 
-                // 底部条码（仅电子大卡）或大字批号 + 净重/评分章
+                // 底部条码 + 批号 + 净重/评分章
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3.5) {
-                        if !isThermal {
-                            BarcodeStripView(widths: spec.barcodeWidths,
-                                             color: .black,
-                                             height: 22)
-                        }
+                        BarcodeStripView(widths: spec.barcodeWidths,
+                                         color: .black,
+                                         height: isThermal ? 15 : 22)
                         let bottomLine = [spec.batchCode, spec.lossRateText]
                             .filter { !$0.isEmpty }
                             .joined(separator: " · ")
                         Text(bottomLine)
-                            .font(.system(size: isThermal ? 10.5 : 8.5, weight: .bold).monospacedDigit())
+                            .font(.system(size: isThermal ? 9.5 : 8.5, weight: .bold).monospacedDigit())
                             .foregroundStyle(Color.black)
                             .lineLimit(1)
                             .minimumScaleFactor(0.82)
