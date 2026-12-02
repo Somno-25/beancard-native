@@ -622,9 +622,21 @@ private struct PrinterSettingsView: View {
 private struct DataSettingsView: View {
     @Environment(BeanStore.self) private var store
 
-    @State private var exportURL: URL?
-    @State private var importPicker = false
-    @State private var showCrash = false
+    private enum ActiveSheet: Identifiable {
+        case export(URL)
+        case importFile
+        case crash
+
+        var id: String {
+            switch self {
+            case .export(let u): return "export-\(u.absoluteString)"
+            case .importFile: return "importFile"
+            case .crash: return "crash"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveSheet?
     @State private var showClearConfirm = false
     @State private var toast: String?
     @State private var errorText: String?
@@ -640,16 +652,20 @@ private struct DataSettingsView: View {
                     exportData(includeImages: false)
                 }
                 hairline
-                actionRow("导入备份 / JSON", "square.and.arrow.down", detail: nil) {
-                    importPicker = true
+                actionRow("导入备份 / JSON", "square.and.arrow.down", detail: "豆卡/BG") {
+                    activeSheet = .importFile
                 }
                 hairline
                 actionRow("导入 Brew Guide 备份（合并）", "arrow.down.doc", detail: "生熟豆/图") {
-                    importPicker = true
+                    activeSheet = .importFile
+                }
+                hairline
+                actionRow("从剪贴板粘贴 JSON 导入", "doc.on.clipboard", detail: nil) {
+                    importFromClipboard()
                 }
                 hairline
                 actionRow("运行与崩溃记录", "ant", detail: CrashLog.read().isEmpty ? "无" : "有记录") {
-                    showCrash = true
+                    activeSheet = .crash
                 }
 
                 Text("支持直接导入 Brew Guide 导出的 JSON 备份（自动合并生熟豆、拼配与豆袋照片，不覆盖已有记录）。自签版卸载会清空沙盒，建议偶尔导出完整备份到「文件 / iCloud 云盘」（备份不含 API Key）。")
@@ -689,36 +705,43 @@ private struct DataSettingsView: View {
                     .padding(.top, 12)
             }
         }
-        .sheet(item: Binding(get: { exportURL.map(ShareItem.init) }, set: { _ in exportURL = nil })) { item in
-            ShareActivitySheet(items: [item.url])
-        }
-        .fileImporter(isPresented: $importPicker, allowedContentTypes: [.json]) { result in
-            handleImport(result)
-        }
-        .sheet(isPresented: $showCrash) {
-            NavigationStack {
-                ScrollView {
-                    Text(CrashLog.read().isEmpty ? "没有异常记录。" : CrashLog.read())
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(Theme.fg2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .textSelection(.enabled)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .export(let url):
+                ShareActivitySheet(items: [url])
+            case .importFile:
+                NativeFilePicker { result in
+                    activeSheet = nil
+                    handleImport(result)
+                } onCancel: {
+                    activeSheet = nil
                 }
-                .panelBackground()
-                .navigationTitle("运行与崩溃记录")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { showCrash = false }.foregroundStyle(Theme.fg2)
+                .ignoresSafeArea()
+            case .crash:
+                NavigationStack {
+                    ScrollView {
+                        Text(CrashLog.read().isEmpty ? "没有异常记录。" : CrashLog.read())
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(Theme.fg2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .textSelection(.enabled)
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("清空") { CrashLog.clear(); showCrash = false }
-                            .foregroundStyle(Theme.red)
+                    .panelBackground()
+                    .navigationTitle("运行与崩溃记录")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { activeSheet = nil }.foregroundStyle(Theme.fg2)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("清空") { CrashLog.clear(); activeSheet = nil }
+                                .foregroundStyle(Theme.red)
+                        }
                     }
                 }
+                .presentationDetents([.medium, .large])
             }
-            .presentationDetents([.medium, .large])
         }
         .confirmationDialog("清空全部豆库数据？", isPresented: $showClearConfirm, titleVisibility: .visible) {
             Button("清空", role: .destructive) {
@@ -779,7 +802,7 @@ private struct DataSettingsView: View {
             let name = "\(prefix)-\(Self.stamp()).json"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
-            exportURL = url
+            activeSheet = .export(url)
         } catch {
             errorText = error.localizedDescription
         }
@@ -792,13 +815,7 @@ private struct DataSettingsView: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let data = try Data(contentsOf: url)
-                if BrewGuideImport.isBrewGuideJSON(data) {
-                    let summary = try store.mergeBrewGuideBackup(data)
-                    showToast(summary.message)
-                } else {
-                    let imagesRestored = try store.importBackup(data)
-                    showToast(imagesRestored > 0 ? "已导入（恢复 \(imagesRestored) 张照片）" : "已导入数据")
-                }
+                try importDataPayload(data)
             } catch {
                 errorText = "这个文件读不进来：\(error.localizedDescription)"
             }
@@ -807,10 +824,34 @@ private struct DataSettingsView: View {
         }
     }
 
+    private func importFromClipboard() {
+        guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty,
+              let data = text.data(using: .utf8) else {
+            errorText = "剪贴板里没有 JSON 文本。请先复制 Brew Guide 或豆卡导出的 JSON 内容。"
+            return
+        }
+        do {
+            try importDataPayload(data)
+        } catch {
+            errorText = "剪贴板内容无法识别为豆卡或 Brew Guide JSON：\(error.localizedDescription)"
+        }
+    }
+
+    private func importDataPayload(_ data: Data) throws {
+        if BrewGuideImport.isBrewGuideJSON(data) {
+            let summary = try store.mergeBrewGuideBackup(data)
+            showToast(summary.message)
+        } else {
+            let imagesRestored = try store.importBackup(data)
+            showToast(imagesRestored > 0 ? "已导入（恢复 \(imagesRestored) 张照片）" : "已导入数据")
+        }
+    }
+
     private func showToast(_ text: String) {
         withAnimation { toast = text }
         Task {
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
             withAnimation { toast = nil }
         }
     }
@@ -820,9 +861,46 @@ private struct DataSettingsView: View {
         f.dateFormat = "yyyyMMdd-HHmm"
         return f.string(from: Date())
     }
+}
 
-    private struct ShareItem: Identifiable {
-        let url: URL
-        var id: String { url.absoluteString }
+/// 原生 UIKit 文件选择器封装：`[.item]` 放行全部文件类型（避免 iOS 把第三方导出的 `.json`/`.txt` 置灰），
+/// 且 `asCopy: true` 自动拷贝到沙盒临时目录，避免权限报错。
+private struct NativeFilePicker: UIViewControllerRepresentable {
+    var onPick: (Result<URL, Error>) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (Result<URL, Error>) -> Void
+        let onCancel: () -> Void
+
+        init(onPick: @escaping (Result<URL, Error>) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let first = urls.first {
+                onPick(.success(first))
+            } else {
+                onCancel()
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
+        }
     }
 }
