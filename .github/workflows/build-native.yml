@@ -119,3 +119,96 @@ jobs:
               - **二值化阈值调优至 `110` + 轻字重防堵笔画**：消除热敏热晕导致的黑字发粗粘连，同时让顶栏黑条内的白字（签名与 `生豆 · 2026`）笔画完整清晰不被吞掉
               - **40×30mm 原版模板精调**：顶栏加高并放大至 `11.5pt`，参数区放开为最多 2 行（`11.5pt .medium`）彻底告别压缩截断与 `...`，风味区放大至 `16.5pt .semibold` 充分填满主视觉区
               - **保持 `-2.0mm` 默认居中对齐与模切圆角**：开箱即居中，同时保留面板左右/上下毫米级微调
+
+      - name: 更新全能签 / AltStore 软件源 (source.json)
+        if: github.ref == 'refs/heads/main'
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          BUILD: ${{ steps.ver.outputs.build }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IPA="BeanCard-${TAG}-unsigned.ipa"
+          SIZE=$(stat -f%z "$IPA")
+          DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          TMP=$(mktemp -d)
+          cp "BeanCard/Assets.xcassets/AppIcon.appiconset/icon-1024.png" "$TMP/icon.png"
+
+          # 拉取已有历史版本（如已有 source 分支）
+          git fetch origin source:refs/remotes/origin/source 2>/dev/null || true
+          if git show origin/source:source.json > "$TMP/prev.json" 2>/dev/null; then
+            echo "已读取历史 source.json"
+          else
+            echo "{}" > "$TMP/prev.json"
+          fi
+
+          VER="$VER" BUILD="$BUILD" TAG="$TAG" REPO="$REPO" SIZE="$SIZE" DATE="$DATE" TMP="$TMP" python3 - <<'PY'
+          import json, os
+
+          ver = os.environ["VER"]
+          build = os.environ["BUILD"]
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          size = int(os.environ["SIZE"])
+          date = os.environ["DATE"]
+          tmp = os.environ["TMP"]
+
+          base_raw = f"https://raw.githubusercontent.com/{repo}/source"
+          dl_url = f"https://github.com/{repo}/releases/download/{tag}/BeanCard-{tag}-unsigned.ipa"
+          desc = f"豆卡 BeanCard v{ver} (build {build}) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。"
+
+          prev_versions = []
+          try:
+              with open(f"{tmp}/prev.json", "r", encoding="utf-8") as f:
+                  prev = json.load(f)
+              prev_versions = prev.get("apps", [{}])[0].get("versions", [])
+          except Exception:
+              prev_versions = []
+
+          entry = {
+              "version": ver,
+              "buildVersion": build,
+              "date": date,
+              "localizedDescription": desc,
+              "downloadURL": dl_url,
+              "size": size,
+          }
+          versions = [entry] + [v for v in prev_versions if v.get("downloadURL") != dl_url]
+          versions = versions[:10]
+
+          source = {
+              "name": "豆卡 BeanCard 自用源",
+              "identifier": "top.chu3.beancard.source",
+              "sourceURL": f"{base_raw}/source.json",
+              "iconURL": f"{base_raw}/icon.png",
+              "apps": [
+                  {
+                      "name": "豆卡",
+                      "bundleIdentifier": "top.chu3.beancard",
+                      "developerName": "Somno",
+                      "subtitle": "精品咖啡生熟豆库存、烘焙与硕方热敏豆签",
+                      "localizedDescription": "纯原生 SwiftUI 咖啡豆管理与豆卡工具，支持生熟豆管理、单品/拼配烘焙、云端 VLM 识图与硕方热敏蓝牙直打。",
+                      "iconURL": f"{base_raw}/icon.png",
+                      "tintColor": "1C1917",
+                      "version": ver,
+                      "versionDate": date,
+                      "versionDescription": desc,
+                      "downloadURL": dl_url,
+                      "size": size,
+                      "versions": versions,
+                  }
+              ],
+              "news": [],
+          }
+          with open(f"{tmp}/source.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          PY
+
+          git -C "$TMP" init -b source
+          git -C "$TMP" config user.name "github-actions[bot]"
+          git -C "$TMP" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$TMP" add source.json icon.png
+          git -C "$TMP" commit -m "source: update BeanCard ${TAG}"
+          git -C "$TMP" push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" source:refs/heads/source
+          echo "已更新软件源：https://raw.githubusercontent.com/${REPO}/source/source.json"
