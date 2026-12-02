@@ -280,7 +280,7 @@ struct RoastedEditor: View {
                             Button(g.displayTitle) {
                                 draft.greenID = g.id
                                 draft.greenName = g.displayTitle
-                                draft.applyGreen(g)
+                                inheritFromGreen(g)
                             }
                         }
                     } label: {
@@ -390,6 +390,18 @@ struct RoastedEditor: View {
 
     private func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func inheritFromGreen(_ g: GreenBean) {
+        if draft.name.isEmpty { draft.name = g.name }
+        if draft.nameEn.isEmpty { draft.nameEn = g.nameEn }
+        if draft.country.isEmpty { draft.country = g.country }
+        if draft.region.isEmpty { draft.region = g.region }
+        if draft.farm.isEmpty { draft.farm = g.farm }
+        if draft.altitude.isEmpty { draft.altitude = g.altitude }
+        if draft.variety.isEmpty { draft.variety = g.variety }
+        if draft.process.isEmpty { draft.process = g.process }
+        if draft.flavors.isEmpty { draft.flavors = Array(g.flavors.prefix(Flavor.maxOnCard)) }
     }
 
     private func attachPhoto(_ item: PhotosPickerItem?) async {
