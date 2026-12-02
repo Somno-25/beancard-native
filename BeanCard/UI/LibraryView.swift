@@ -736,17 +736,15 @@ struct LibraryView: View {
     private func sheetView(for item: SheetRoute) -> some View {
         switch item {
         case .newRoasted:
-            RoastedEditor(beanID: nil) { newID in
+            BeanEntryDrawer(kind: .roasted) { _ in } onCreatedRoasted: { newID in
                 tab = .roasted
                 navPath.append(.roasted(newID))
             }
-            .presentationDragIndicator(.visible)
         case .newGreen:
-            GreenEditor(greenID: nil) { newID in
+            BeanEntryDrawer(kind: .green) { newID in
                 tab = .green
                 navPath.append(.green(newID))
-            }
-            .presentationDragIndicator(.visible)
+            } onCreatedRoasted: { _ in }
         case .newRoast:
             RoastEditor(batchID: nil, presetGreenID: nil) { newRoastedID in
                 tab = .roasted

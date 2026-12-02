@@ -57,4 +57,38 @@ struct LabelScanner {
         bean.source = bean.source == .manual ? .ocr : bean.source
         bean.updatedAt = Date()
     }
+
+    /// 把解析结果落到一支新熟豆上（同样只补空字段或按需覆盖）。
+    static func apply(_ parsed: ParsedLabel, to bean: inout RoastedBean, overwrite: Bool = false) {
+        func set(_ keyPath: WritableKeyPath<RoastedBean, String>, _ value: String) {
+            guard !value.isEmpty else { return }
+            if overwrite || bean[keyPath: keyPath].isEmpty {
+                bean[keyPath: keyPath] = value
+            }
+        }
+
+        set(\.name, parsed.name)
+        set(\.nameEn, parsed.nameEn)
+        set(\.country, parsed.country)
+        set(\.region, parsed.region)
+        set(\.farm, parsed.farm)
+        set(\.altitude, parsed.altitude)
+        set(\.variety, parsed.variety)
+        set(\.process, parsed.process)
+
+        if !parsed.flavors.isEmpty && (overwrite || bean.flavors.isEmpty) {
+            bean.flavors = Array(parsed.flavors.prefix(Flavor.maxOnCard))
+        }
+        if let price = parsed.price, price > 0, overwrite || bean.price == 0 {
+            bean.price = price
+        }
+        if let weight = parsed.weightGrams, weight > 0, overwrite || bean.weightGrams == 0 {
+            bean.weightGrams = weight
+            bean.remainingGrams = weight
+        }
+        if !parsed.importer.isEmpty && bean.story.isEmpty {
+            bean.story = "烘焙商：\(parsed.importer)"
+        }
+        bean.updatedAt = Date()
+    }
 }

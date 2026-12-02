@@ -548,4 +548,28 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(updatedRoasted.weightGrams, 180, accuracy: 0.01)
         XCTAssertEqual(updatedRoasted.remainingGrams, 160, accuracy: 0.01)
     }
+
+    func testLabelScannerApplyToRoastedBean() throws {
+        var parsed = ParsedLabel()
+        parsed.name = "耶加雪菲 沃卡"
+        parsed.country = "埃塞俄比亚"
+        parsed.process = "日晒"
+        parsed.variety = "Heirloom"
+        parsed.weightGrams = 200
+        parsed.price = 78
+        parsed.flavors = ["草莓", "蓝莓", "蜂蜜"]
+        parsed.importer = "某精品烘焙商"
+
+        var roasted = RoastedBean()
+        LabelScanner.apply(parsed, to: &roasted, overwrite: true)
+
+        XCTAssertEqual(roasted.name, "耶加雪菲 沃卡")
+        XCTAssertEqual(roasted.country, "埃塞俄比亚")
+        XCTAssertEqual(roasted.process, "日晒")
+        XCTAssertEqual(roasted.weightGrams, 200, accuracy: 0.01)
+        XCTAssertEqual(roasted.remainingGrams, 200, accuracy: 0.01)
+        XCTAssertEqual(roasted.price, 78, accuracy: 0.01)
+        XCTAssertEqual(roasted.flavors, ["草莓", "蓝莓", "蜂蜜"])
+        XCTAssertTrue(roasted.story.contains("某精品烘焙商"))
+    }
 }

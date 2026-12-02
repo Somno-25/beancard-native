@@ -705,3 +705,416 @@ struct FullImageViewer: View {
         }
     }
 }
+
+// MARK: - brew-guide 3 步纯底线呼吸感表单组件
+
+/// 顶部进度条：左返回箭头（44pt 热区） + 4pt 圆角极细进度条 + 右侧 `1/3` 步数指示。
+struct BrewStepHeader: View {
+    let step: Int
+    let total: Int
+    var onBack: () -> Void
+
+    private var progress: CGFloat {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, CGFloat(step) / CGFloat(total)))
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onBack) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -10)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Theme.panel)
+                    Capsule()
+                        .fill(Theme.fg)
+                        .frame(width: geo.size.width * progress)
+                        .animation(.easeInOut(duration: 0.25), value: step)
+                }
+            }
+            .frame(height: 4)
+
+            Text("\(step)/\(total)")
+                .font(Theme.monoSmall)
+                .foregroundStyle(Theme.fg2)
+                .frame(width: 28, alignment: .trailing)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+}
+
+/// 底部双圆胶囊：`[✓ 完成]`（随时可快速保存）+ `[→]`（下一步），到最后一步合二为一。
+struct BrewStepFooter: View {
+    let step: Int
+    let total: Int
+    let canSave: Bool
+    var onSave: () -> Void
+    var onNext: () -> Void
+
+    private var isLast: Bool { step >= total }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg],
+                           startPoint: .top,
+                           endPoint: .bottom)
+                .frame(height: 22)
+                .allowsHitTesting(false)
+
+            HStack(spacing: 10) {
+                if !isLast {
+                    Button(action: onSave) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("完成")
+                                .font(Theme.text(13.5, weight: .medium))
+                        }
+                        .foregroundStyle(canSave ? Theme.fg : Theme.fg3)
+                        .padding(.horizontal, 18)
+                        .frame(height: 46)
+                        .background(Theme.panel2, in: Capsule())
+                        .opacity(canSave ? 1 : 0.5)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSave)
+
+                    Button(action: onNext) {
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.bg)
+                            .frame(width: 46, height: 46)
+                            .background(Theme.fg, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(action: onSave) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("完成")
+                                .font(Theme.text(14, weight: .medium))
+                        }
+                        .foregroundStyle(canSave ? Theme.bg : Theme.fg3)
+                        .padding(.horizontal, 30)
+                        .frame(height: 46)
+                        .background(canSave ? Theme.fg : Theme.panel2, in: Capsule())
+                        .opacity(canSave ? 1 : 0.55)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSave)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .background(Theme.bg)
+        }
+    }
+}
+
+/// 纯透明底线输入框（复刻 brew-guide `AutocompleteInput` 无灰框手账视觉）。
+struct BrewUnderlineField: View {
+    let label: String
+    @Binding var text: String
+    var placeholder: String = ""
+    var required: Bool = false
+    var mono: Bool = false
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 3) {
+                Text(label)
+                    .font(Theme.text(11.5, weight: .medium))
+                    .foregroundStyle(Theme.fg3)
+                if required {
+                    Text("*")
+                        .font(Theme.text(11.5, weight: .bold))
+                        .foregroundStyle(Theme.red)
+                }
+            }
+
+            HStack(spacing: 6) {
+                TextField("", text: $text,
+                          prompt: Text(placeholder).foregroundStyle(Theme.fg3.opacity(0.55)))
+                    .font(mono ? Theme.mono : Theme.text(14.5))
+                    .foregroundStyle(Theme.fg)
+                    .focused($focused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                if !text.isEmpty && focused {
+                    Button { text = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.fg3.opacity(0.65))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 6)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(focused ? Theme.fg : Theme.line2)
+                    .frame(height: focused ? 1.1 : 0.7)
+                    .animation(.easeOut(duration: 0.14), value: focused)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 纯透明底线数值输入框（克数 / 价格 / 评分）。
+struct BrewUnderlineNumberField: View {
+    let label: String
+    @Binding var value: Double
+    var unit: String = ""
+    var decimal: Bool = false
+    var placeholder: String = "0"
+
+    @State private var raw: String = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(Theme.text(11.5, weight: .medium))
+                .foregroundStyle(Theme.fg3)
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                TextField("", text: $raw,
+                          prompt: Text(placeholder).foregroundStyle(Theme.fg3.opacity(0.55)))
+                    .font(Theme.text(14.5).monospacedDigit())
+                    .foregroundStyle(Theme.fg)
+                    .keyboardType(decimal ? .decimalPad : .numberPad)
+                    .focused($focused)
+                    .onChange(of: raw) { _, s in
+                        let cleaned = s.filter { $0.isNumber || (decimal && $0 == ".") }
+                        if cleaned != s { raw = cleaned }
+                        value = Double(cleaned) ?? 0
+                    }
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(Theme.text(12))
+                        .foregroundStyle(Theme.fg3)
+                }
+            }
+            .padding(.vertical, 6)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(focused ? Theme.fg : Theme.line2)
+                    .frame(height: focused ? 1.1 : 0.7)
+                    .animation(.easeOut(duration: 0.14), value: focused)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { syncRaw(value) }
+        .onChange(of: value) { _, newVal in
+            if !focused { syncRaw(newVal) }
+        }
+    }
+
+    private func syncRaw(_ v: Double) {
+        if v == 0 { raw = "" }
+        else if decimal { raw = v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(v)) : String(format: "%.1f", v) }
+        else { raw = String(Int(v.rounded())) }
+    }
+}
+
+/// 纯透明底线多行输入框（备注 / 豆卡短句）。
+struct BrewUnderlineTextArea: View {
+    let label: String
+    @Binding var text: String
+    var placeholder: String = ""
+    var trailing: String? = nil
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label)
+                    .font(Theme.text(11.5, weight: .medium))
+                    .foregroundStyle(Theme.fg3)
+                Spacer()
+                if let trailing {
+                    Text(trailing)
+                        .font(Theme.monoSmall)
+                        .foregroundStyle(Theme.fg3)
+                }
+            }
+
+            TextField("", text: $text,
+                      prompt: Text(placeholder).foregroundStyle(Theme.fg3.opacity(0.55)),
+                      axis: .vertical)
+                .font(Theme.text(13.5))
+                .foregroundStyle(Theme.fg)
+                .lineLimit(2...6)
+                .focused($focused)
+                .padding(.vertical, 6)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(focused ? Theme.fg : Theme.line2)
+                        .frame(height: focused ? 1.1 : 0.7)
+                        .animation(.easeOut(duration: 0.14), value: focused)
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// brew-guide `FlavorInfo.tsx` 原生复刻：已选胶囊（点 × 删除）+ 底线输入 + 圆形黑底「添加」+ 常用风味速选。
+struct BrewUnderlineFlavorStep: View {
+    @Binding var selected: [String]
+    var maxCount: Int = 5
+
+    @State private var input = ""
+    @FocusState private var focused: Bool
+
+    private var suggestions: [String] {
+        Flavor.presets.filter { !selected.contains($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("已选风味标签")
+                        .font(Theme.text(11.5, weight: .medium))
+                        .foregroundStyle(Theme.fg3)
+                    Spacer()
+                    Text("\(selected.count)/\(maxCount)")
+                        .font(Theme.monoSmall)
+                        .foregroundStyle(Theme.fg3)
+                }
+
+                if selected.isEmpty {
+                    Text("尚未添加风味标签")
+                        .font(Theme.text(13.5))
+                        .foregroundStyle(Theme.fg3.opacity(0.7))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Theme.line2).frame(height: 0.7)
+                        }
+                } else {
+                    FlowLayout(spacing: 8) {
+                        ForEach(selected, id: \.self) { tag in
+                            HStack(spacing: 6) {
+                                Text(tag)
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg)
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.14)) {
+                                        selected.removeAll { $0 == tag }
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(Theme.fg3)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.panel2, in: Capsule())
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("添加风味标签")
+                    .font(Theme.text(11.5, weight: .medium))
+                    .foregroundStyle(Theme.fg3)
+
+                HStack(spacing: 12) {
+                    TextField("", text: $input,
+                              prompt: Text("例如：柑橘、白桃、茉莉").foregroundStyle(Theme.fg3.opacity(0.55)))
+                        .font(Theme.text(14.5))
+                        .foregroundStyle(Theme.fg)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { commitInput() }
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(focused ? Theme.fg : Theme.line2)
+                                .frame(height: focused ? 1.1 : 0.7)
+                        }
+
+                    Button {
+                        commitInput()
+                    } label: {
+                        Text("添加")
+                            .font(Theme.text(12.5, weight: .medium))
+                            .foregroundStyle(Theme.bg)
+                            .padding(.horizontal, 16)
+                            .frame(height: 36)
+                            .background(Theme.fg, in: Capsule())
+                            .opacity(input.trimmingCharacters(in: .whitespaces).isEmpty || selected.count >= maxCount ? 0.35 : 1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || selected.count >= maxCount)
+                }
+            }
+
+            if !suggestions.isEmpty && selected.count < maxCount {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("常用风味速选")
+                        .font(Theme.text(11.5, weight: .medium))
+                        .foregroundStyle(Theme.fg3)
+
+                    FlowLayout(spacing: 7) {
+                        ForEach(suggestions.prefix(24), id: \.self) { tag in
+                            Button {
+                                addTag(tag)
+                            } label: {
+                                Text(tag)
+                                    .font(Theme.text(12))
+                                    .foregroundStyle(Theme.fg2)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5.5)
+                                    .background(Theme.panel, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func commitInput() {
+        let parts = input
+            .replacingOccurrences(of: "，", with: ",")
+            .replacingOccurrences(of: "、", with: ",")
+            .replacingOccurrences(of: "/", with: ",")
+            .split(separator: ",")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        for p in parts { addTag(p) }
+        input = ""
+    }
+
+    private func addTag(_ tag: String) {
+        guard !tag.isEmpty, !selected.contains(tag), selected.count < maxCount else { return }
+        Haptics.light()
+        withAnimation(.easeOut(duration: 0.14)) {
+            selected.append(tag)
+        }
+    }
+}
