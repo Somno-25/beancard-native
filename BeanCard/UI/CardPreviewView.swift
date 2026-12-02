@@ -6,13 +6,24 @@ struct CardPreviewView: View {
     var onStyleChange: ((CardTemplate, CardSize) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    private enum PreviewSheet: Identifiable {
+        case share(URL)
+        case thermalPrint
+
+        var id: String {
+            switch self {
+            case .share(let u): return "share-\(u.absoluteString)"
+            case .thermalPrint: return "thermalPrint"
+            }
+        }
+    }
+
     @State private var template: CardTemplate
     @State private var size: CardSize
     @State private var busy = false
     @State private var toast: String?
     @State private var errorText: String?
-    @State private var shareURL: URL?
-    @State private var showThermalPrint = false
+    @State private var activeSheet: PreviewSheet?
 
     init(spec: CardSpec,
          initialTemplate: CardTemplate? = nil,
@@ -74,7 +85,7 @@ struct CardPreviewView: View {
                     Task { @MainActor in share() }
                 },
                 BrewBottomAction(title: "蓝牙打印") {
-                    showThermalPrint = true
+                    activeSheet = .thermalPrint
                 },
                 BrewBottomAction(title: "文案") {
                     UIPasteboard.general.string = activeSpec.caption
@@ -96,13 +107,15 @@ struct CardPreviewView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .sheet(item: Binding(get: { shareURL.map(ShareItem.init) }, set: { _ in shareURL = nil })) { item in
-            ShareActivitySheet(items: [item.url])
-        }
-        .sheet(isPresented: $showThermalPrint) {
-            ThermalPrintSheet(spec: activeSpec)
-                .presentationBackground(Theme.bg)
-                .presentationDragIndicator(.visible)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .share(let url):
+                ShareActivitySheet(items: [url])
+            case .thermalPrint:
+                ThermalPrintSheet(spec: activeSpec)
+                    .presentationBackground(Theme.bg)
+                    .presentationDragIndicator(.visible)
+            }
         }
         .alert("出错了", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("好") { errorText = nil }
@@ -178,7 +191,7 @@ struct CardPreviewView: View {
 
     @MainActor
     private func share() {
-        do { shareURL = try CardExporter.writeTempPNG(spec: activeSpec) }
+        do { activeSheet = .share(try CardExporter.writeTempPNG(spec: activeSpec)) }
         catch { errorText = error.localizedDescription }
     }
 
@@ -194,10 +207,5 @@ struct CardPreviewView: View {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
             withAnimation(.easeIn(duration: 0.2)) { toast = nil }
         }
-    }
-
-    private struct ShareItem: Identifiable {
-        let url: URL
-        var id: String { url.absoluteString }
     }
 }

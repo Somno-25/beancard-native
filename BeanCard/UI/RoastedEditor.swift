@@ -10,8 +10,10 @@ struct RoastedEditor: View {
     var onCreated: ((UUID) -> Void)? = nil
 
     @State private var draft = RoastedBean()
+    @State private var initialDraft: RoastedBean?
     @State private var loaded = false
     @State private var showDeleteConfirm = false
+    @State private var showDiscardConfirm = false
     @State private var photoPickerItem: PhotosPickerItem?
 
     var body: some View {
@@ -134,12 +136,16 @@ struct RoastedEditor: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .panelBackground()
             .navigationTitle(beanID == nil ? "新建熟豆" : "编辑熟豆")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isDirty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.foregroundStyle(Theme.fg2)
+                    Button("取消") {
+                        if isDirty { showDiscardConfirm = true } else { dismiss() }
+                    }.foregroundStyle(Theme.fg2)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
@@ -147,9 +153,21 @@ struct RoastedEditor: View {
                         .foregroundStyle(canSave ? Theme.fg : Theme.fg3)
                         .disabled(!canSave)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") { hideKeyboard() }
+                        .font(Theme.text(13, weight: .medium))
+                        .foregroundStyle(Theme.fg)
+                }
             }
             .onChange(of: photoPickerItem) { _, item in
                 Task { await attachPhoto(item) }
+            }
+            .confirmationDialog("放弃未保存的更改？", isPresented: $showDiscardConfirm, titleVisibility: .visible) {
+                Button("放弃更改", role: .destructive) { dismiss() }
+                Button("继续编辑", role: .cancel) {}
+            } message: {
+                Text("当前表单还有尚未保存的内容。")
             }
             .confirmationDialog("删除这支熟豆？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button("删除", role: .destructive) {
@@ -165,9 +183,19 @@ struct RoastedEditor: View {
                 if let beanID, let bean = store.roasted(beanID) {
                     draft = bean
                 }
+                initialDraft = draft
                 loaded = true
             }
         }
+    }
+
+    private var isDirty: Bool {
+        guard loaded, let initialDraft else { return false }
+        return draft != initialDraft
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var canSave: Bool {

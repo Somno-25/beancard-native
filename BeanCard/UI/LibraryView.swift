@@ -37,12 +37,32 @@ struct LibraryView: View {
         }
     }
 
+    private enum PendingDelete {
+        case roasted(RoastedBean)
+        case green(GreenBean)
+
+        var title: String {
+            switch self {
+            case .roasted(let b): return "删除熟豆「\(b.displayTitle)」？"
+            case .green(let g): return "删除生豆「\(g.displayTitle)」？"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .roasted: return "删除后无法恢复。关联生豆和烘焙记录不受影响。"
+            case .green: return "已产出的熟豆和烘焙记录会保留，仅解除关联。"
+            }
+        }
+    }
+
     @State private var tab: Tab = .roasted
     @State private var query = ""
     @State private var showSearch = false
     @State private var filter = "全部"
     @State private var navPath: [NavDest] = []
     @State private var sheetRoute: SheetRoute?
+    @State private var pendingDelete: PendingDelete?
 
     /// 当前展开原位扣减浮窗的熟豆 ID（点击虚线克数呼出）
     @State private var activePopoverBeanID: UUID?
@@ -131,6 +151,22 @@ struct LibraryView: View {
                 }
             } message: {
                 Text("输入本次冲煮消耗的克数")
+            }
+            .confirmationDialog(pendingDelete?.title ?? "",
+                                isPresented: Binding(get: { pendingDelete != nil },
+                                                     set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible) {
+                Button("删除", role: .destructive) {
+                    switch pendingDelete {
+                    case .roasted(let b): store.deleteRoasted(b.id)
+                    case .green(let g): store.deleteGreen(g.id)
+                    case nil: break
+                    }
+                    pendingDelete = nil
+                }
+                Button("取消", role: .cancel) { pendingDelete = nil }
+            } message: {
+                Text(pendingDelete?.message ?? "")
             }
         }
         .tint(Theme.fg)
@@ -353,7 +389,7 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     NavigationLink(value: NavDest.roasted(bean.id)) {
                         Text(bean.displayTitle)
-                            .font(Theme.text(12.5, weight: .medium))
+                            .font(Theme.text(14.5, weight: .medium))
                             .foregroundStyle(Theme.fg)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -431,7 +467,7 @@ struct LibraryView: View {
                     }
                 }
                 Button(role: .destructive) {
-                    store.deleteRoasted(bean.id)
+                    pendingDelete = .roasted(bean)
                 } label: {
                     Label("删除熟豆", systemImage: "trash")
                 }
@@ -543,7 +579,7 @@ struct LibraryView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     NavigationLink(value: NavDest.green(g.id)) {
                         Text(g.displayTitle)
-                            .font(Theme.text(12.5, weight: .medium))
+                            .font(Theme.text(14.5, weight: .medium))
                             .foregroundStyle(Theme.fg)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -611,7 +647,7 @@ struct LibraryView: View {
             Button { sheetRoute = .quickRoast(g.id) } label: {
                 Label("烘一炉", systemImage: "flame")
             }
-            Button(role: .destructive) { store.deleteGreen(g.id) } label: {
+            Button(role: .destructive) { pendingDelete = .green(g) } label: {
                 Label("删除生豆", systemImage: "trash")
             }
         }

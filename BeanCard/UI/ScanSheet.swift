@@ -20,6 +20,8 @@ struct ScanSheet: View {
     @State private var showPasteBox = false
     @State private var parsed: ParsedLabel?
     @State private var busy = false
+    @State private var scanTask: Task<Void, Never>?
+    @State private var lastFailureMessage: String?
     @State private var engineLabel = ""
     @State private var engineNote: String?
     @State private var errorText: String?
@@ -87,6 +89,8 @@ struct ScanSheet: View {
                             scanningState
                         } else if let parsed {
                             resultSection(parsed)
+                        } else if image != nil {
+                            recoverySection
                         }
                     }
 
@@ -98,12 +102,16 @@ struct ScanSheet: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .panelBackground()
             .navigationTitle("扫描录入生豆")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.foregroundStyle(Theme.fg2)
+                    Button("关闭") {
+                        cancelRecognition()
+                        dismiss()
+                    }.foregroundStyle(Theme.fg2)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if image != nil || parsed != nil {
@@ -119,7 +127,16 @@ struct ScanSheet: View {
                         }
                     }
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .font(Theme.text(13, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                }
             }
+            .onDisappear { cancelRecognition() }
             .overlay(alignment: .top) {
                 if let toast {
                     Text(toast)
@@ -144,7 +161,7 @@ struct ScanSheet: View {
                     onScan: { scanned in
                         showDocScanner = false
                         image = scanned
-                        Task { await recognizeImage(scanned) }
+                        startImageRecognition(scanned)
                     },
                     onCancel: { showDocScanner = false },
                     onFailure: { err in
@@ -159,7 +176,7 @@ struct ScanSheet: View {
                     onPick: { shot in
                         showCamera = false
                         image = shot
-                        Task { await recognizeImage(shot) }
+                        startImageRecognition(shot)
                     },
                     onCancel: { showCamera = false }
                 )
@@ -347,17 +364,112 @@ struct ScanSheet: View {
     }
 
     private var scanningState: some View {
-        HStack(spacing: 10) {
-            ProgressView().controlSize(.small).tint(Theme.fg)
-            Text(isCloudReady
-                 ? "正在发往 \(store.settings.visionAI.model) 识别标签…"
-                 : (AIStatusProbe.current().isReady ? "正在读图并由苹果本机 AI 归位字段…" : "正在离线识别标签文字…"))
-                .font(Theme.text(12.5))
-                .foregroundStyle(Theme.fg2)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small).tint(Theme.fg)
+                Text(isCloudReady
+                     ? "正在发往 \(store.settings.visionAI.model) 识别标签…"
+                     : (AIStatusProbe.current().isReady ? "正在读图并由苹果本机 AI 归位字段…" : "正在离线识别标签文字…"))
+                    .font(Theme.text(12.5))
+                    .foregroundStyle(Theme.fg2)
+            }
+            HStack(spacing: 10) {
+                if isCloudReady, let img = image {
+                    Button {
+                        startImageRecognition(img, forceOffline: true)
+                    } label: {
+                        Text("改用离线识别")
+                            .font(Theme.text(11.5, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    cancelRecognition(message: "已取消识别，你可以随时重新识别或换一张图。")
+                } label: {
+                    Text("取消")
+                        .font(Theme.text(11.5))
+                        .foregroundStyle(Theme.fg3)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.top, 14)
+    }
+
+    /// 识别失败或主动取消后，在照片下方就地提供恢复操作（保留原图不丢状态）。
+    private var recoverySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(lastFailureMessage ?? "没能从照片里提取到有效字段。可以重试、切换离线识别，或重新拍摄更清晰的标签。")
+                .font(Theme.text(12))
+                .foregroundStyle(Theme.fg2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                if let img = image {
+                    Button {
+                        startImageRecognition(img)
+                    } label: {
+                        Label("重新识别", systemImage: "arrow.clockwise")
+                            .font(Theme.text(12, weight: .medium))
+                            .foregroundStyle(Theme.bg)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Theme.fg, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
+
+                    if isCloudReady {
+                        Button {
+                            startImageRecognition(img, forceOffline: true)
+                        } label: {
+                            Text("离线识别")
+                                .font(Theme.text(12, weight: .medium))
+                                .foregroundStyle(Theme.fg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    if DocumentScannerView.isSupported { showDocScanner = true } else { showCamera = true }
+                } label: {
+                    Text("重拍")
+                        .font(Theme.text(12))
+                        .foregroundStyle(Theme.fg2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+
+                PhotosPicker(selection: $pickerItem, matching: .images) {
+                    Text("相册")
+                        .font(Theme.text(12))
+                        .foregroundStyle(Theme.fg2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line, lineWidth: 0.6))
         .padding(.top, 14)
     }
 
@@ -466,8 +578,10 @@ struct ScanSheet: View {
     // MARK: 逻辑
 
     private func reset() {
+        cancelRecognition()
         image = nil
         parsed = nil
+        lastFailureMessage = nil
         rawText = ""
         engineLabel = ""
         engineNote = nil
@@ -478,6 +592,13 @@ struct ScanSheet: View {
         pricePerKg = 0
     }
 
+    private func cancelRecognition(message: String? = nil) {
+        scanTask?.cancel()
+        scanTask = nil
+        busy = false
+        if let message { lastFailureMessage = message }
+    }
+
     private func loadPickedPhoto(_ item: PhotosPickerItem?) async {
         guard let item else { return }
         guard let data = try? await item.loadTransferable(type: Data.self),
@@ -486,20 +607,33 @@ struct ScanSheet: View {
             return
         }
         image = img
-        await recognizeImage(img)
+        startImageRecognition(img)
     }
 
-    private func recognizeImage(_ img: UIImage) async {
+    private func startImageRecognition(_ img: UIImage, forceOffline: Bool = false) {
+        scanTask?.cancel()
+        lastFailureMessage = nil
+        scanTask = Task {
+            await recognizeImage(img, forceOffline: forceOffline)
+        }
+    }
+
+    private func recognizeImage(_ img: UIImage, forceOffline: Bool = false) async {
         busy = true
         parsed = nil
         engineNote = nil
-        defer { busy = false }
+        defer {
+            if !Task.isCancelled { busy = false }
+        }
 
+        let cfg = forceOffline ? VisionAIConfig() : store.settings.visionAI
+        let key = forceOffline ? "" : KeychainSecret.loadVisionAPIKey()
         let result = await LabelExtractor.shared.extract(
             image: img,
-            cloudConfig: store.settings.visionAI,
-            apiKey: KeychainSecret.loadVisionAPIKey()
+            cloudConfig: cfg,
+            apiKey: key
         )
+        guard !Task.isCancelled else { return }
         applyResult(result)
     }
 
@@ -523,9 +657,10 @@ struct ScanSheet: View {
         rawText = result.parsed.raw
         let p = result.parsed
         guard p.hitCount > 0 || !rawText.isEmpty else {
-            errorText = result.note ?? "照片里没读到清晰文字。尽量贴近标签、避开反光再试一次。"
+            lastFailureMessage = result.note ?? "照片里没读到清晰文字。可以点下方「重新识别」或靠近标签重拍一张。"
             return
         }
+        lastFailureMessage = nil
         parsed = p
         var d: [String: String] = [:]
         for f in Self.fields { d[f.key] = f.value(p) }

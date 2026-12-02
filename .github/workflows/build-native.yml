@@ -115,10 +115,11 @@ jobs:
             - 版本：`${{ steps.ver.outputs.version }}` · 构建号：`${{ steps.ver.outputs.build }}`
             - 编译 SDK：`iPhoneOS ${{ steps.sdk.outputs.ios_sdk }}`（含 Apple FoundationModels）
             - 架构：arm64，iOS 17+（本机 AI 需 iOS 26+ 及 Apple Intelligence 设备）
-            - 核心更新（v0.7.1 · 修复 iOS 文件选择器置灰/无响应 + 剪贴板导入兜底）：
-              - **原生 `UIDocumentPickerViewController` 替代 `.fileImporter`**：放开 `[.item]` 全部文件类型（不再出现第三方导出 JSON 置灰点不动），开启 `asCopy: true` 防沙盒权限报错，并合并单一弹窗状态消除二级设置页冲突
-              - **新增「从剪贴板粘贴 JSON 导入」**：直接复制 Brew Guide 导出的 JSON 文本也可一键合并导入
-              - **全能签自动更新源**：发版后自动刷新 `source.json`，手机端全能签下拉刷新即可一键更新
+            - 核心更新（v0.7.2 · iOS 原生交互与数据安全手感打磨）：
+              - **列表防误删**：生豆与熟豆列表长按删除统一增加二次确认弹窗，明确提示豆名及烘焙记录保留说明
+              - **长表单防丢 + 键盘收起栏**：生豆/熟豆编辑页新增未保存改动拦截（防误滑/误点取消丢草稿）、交互式下滑收键盘与数字键盘顶部「完成」按钮
+              - **OCR 识别中可取消/切离线 + 失败就地恢复**：识别中可随时取消或一键改走离线 Vision OCR，失败后在原图下方就地提供「重新识别 / 离线识别 / 重拍 / 相册」
+              - **列表豆名字号微调至 `14.5pt` + 预览页单弹窗收敛**：保留方案 A 原味手账克制风格，提升扫读舒适度并消除预览页双 Sheet 潜在冲突
 
       - name: 更新全能签 / AltStore 软件源 (source.json)
         if: github.ref == 'refs/heads/main'
