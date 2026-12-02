@@ -127,23 +127,38 @@ struct BrewBottomActionBar: View {
                                         .font(.system(size: 11, weight: .medium))
                                 }
                                 Text(item.title)
-                                    .font(Theme.text(12, weight: .medium))
+                                    .font(Theme.text(12.5, weight: .medium))
                                     .fixedSize()
                             }
                             .foregroundStyle(item.emphasized ? Theme.fg : Theme.fg2)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 10)
 
                 Rectangle().fill(Theme.line).frame(height: 0.6)
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 2)
             .background(Theme.bg)
         }
+    }
+}
+
+// MARK: - 克制的触觉确认反馈（仅用于关键状态变化）
+
+enum Haptics {
+    static func light() {
+        let g = UIImpactFeedbackGenerator(style: .light)
+        g.impactOccurred()
+    }
+
+    static func success() {
+        let g = UINotificationFeedbackGenerator()
+        g.notificationOccurred(.success)
     }
 }
 

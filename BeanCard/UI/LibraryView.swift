@@ -22,6 +22,7 @@ struct LibraryView: View {
     enum SheetRoute: Identifiable {
         case newRoasted
         case newGreen
+        case newRoast
         case quickRoast(UUID)
         case scan
         case settings
@@ -30,6 +31,7 @@ struct LibraryView: View {
             switch self {
             case .newRoasted: return "new-roasted"
             case .newGreen: return "new-green"
+            case .newRoast: return "new-roast"
             case .quickRoast(let gid): return "roast-\(gid)"
             case .scan: return "scan"
             case .settings: return "settings"
@@ -100,6 +102,15 @@ struct LibraryView: View {
                         .padding(.bottom, 96)
                     }
                     .scrollIndicators(.hidden)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 8).onChanged { _ in
+                            if activePopoverBeanID != nil {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    activePopoverBeanID = nil
+                                }
+                            }
+                        }
+                    )
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             if activePopoverBeanID != nil {
@@ -206,7 +217,7 @@ struct LibraryView: View {
 
             Spacer()
 
-            HStack(spacing: 16) {
+            HStack(spacing: 8) {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
                         showSearch.toggle()
@@ -217,7 +228,7 @@ struct LibraryView: View {
                     Image(systemName: showSearch ? "xmark" : "magnifyingglass")
                         .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(showSearch ? Theme.fg : Theme.fg2)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 38, height: 38)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -225,10 +236,10 @@ struct LibraryView: View {
                 Button {
                     sheetRoute = .settings
                 } label: {
-                    Image(systemName: "equal")
+                    Image(systemName: "gearshape")
                         .font(.system(size: 15, weight: .regular))
                         .foregroundStyle(Theme.fg2)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 38, height: 38)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -417,8 +428,13 @@ struct LibraryView: View {
                                         .monospacedDigit()
                                 }
                                 .foregroundStyle(bean.isFinished ? Theme.fg3 : Theme.fg2)
+                                .padding(.vertical, 10)
+                                .padding(.horizontal, 4)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .padding(.vertical, -10)
+                            .padding(.horizontal, -4)
                         }
 
                         Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
@@ -489,10 +505,12 @@ struct LibraryView: View {
             if !bean.isFinished {
                 popChip("-\(g1)g") {
                     store.consumeRoasted(bean.id, grams: Double(g1))
+                    Haptics.light()
                     withAnimation { activePopoverBeanID = nil }
                 }
                 popChip("-\(g2)g") {
                     store.consumeRoasted(bean.id, grams: Double(g2))
+                    Haptics.light()
                     withAnimation { activePopoverBeanID = nil }
                 }
                 popChip("自定义") {
@@ -501,11 +519,13 @@ struct LibraryView: View {
                 }
                 popChip("喝完", accent: true) {
                     store.markRoastedFinished(bean.id)
+                    Haptics.light()
                     withAnimation { activePopoverBeanID = nil }
                 }
             } else {
                 popChip("恢复在喝", accent: true) {
                     store.reopenRoasted(bean.id)
+                    Haptics.light()
                     withAnimation { activePopoverBeanID = nil }
                 }
             }
@@ -607,16 +627,9 @@ struct LibraryView: View {
                         Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
                     }
                     if g.weightGrams > 0 {
-                        Button {
-                            sheetRoute = .quickRoast(g.id)
-                        } label: {
-                            HStack(spacing: 0) {
-                                Text("剩 ")
-                                DashedValueLabel(text: "\(Int(left))", showDash: !depleted)
-                                Text("/\(Int(g.weightGrams))克").monospacedDigit()
-                            }
-                        }
-                        .buttonStyle(.plain)
+                        Text("剩 \(Int(left))/\(Int(g.weightGrams))克")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.fg3)
                     }
                     if g.pricePerKg > 0 {
                         Text("·").foregroundStyle(Theme.fg3.opacity(0.6))
@@ -658,13 +671,19 @@ struct LibraryView: View {
     private var bottomActions: [BrewBottomAction] {
         switch tab {
         case .roasted:
+            if store.greens.isEmpty {
+                return [
+                    BrewBottomAction(title: "新建熟豆", icon: "plus", emphasized: true) { sheetRoute = .newRoasted },
+                    BrewBottomAction(title: "拍照录生豆", icon: "camera.viewfinder") { sheetRoute = .scan },
+                ]
+            }
             return [
+                BrewBottomAction(title: "烘一炉", icon: "flame", emphasized: true) { sheetRoute = .newRoast },
                 BrewBottomAction(title: "新建熟豆", icon: "plus") { sheetRoute = .newRoasted },
-                BrewBottomAction(title: "拍照录生豆") { sheetRoute = .scan },
             ]
         case .green:
             return [
-                BrewBottomAction(title: "拍照录生豆", emphasized: true) { sheetRoute = .scan },
+                BrewBottomAction(title: "拍照录生豆", icon: "camera.viewfinder", emphasized: true) { sheetRoute = .scan },
                 BrewBottomAction(title: "手动新建", icon: "plus") { sheetRoute = .newGreen },
             ]
         }
@@ -723,6 +742,13 @@ struct LibraryView: View {
                 navPath.append(.green(newID))
             }
             .presentationDragIndicator(.visible)
+        case .newRoast:
+            RoastEditor(batchID: nil, presetGreenID: store.greens.first?.id) { newRoastedID in
+                tab = .roasted
+                navPath.append(.roasted(newRoastedID))
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(Theme.bg)
         case .quickRoast(let greenID):
             RoastEditor(batchID: nil, presetGreenID: greenID) { newRoastedID in
                 tab = .roasted

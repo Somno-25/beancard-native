@@ -18,8 +18,10 @@ struct ThermalPrintSheet: View {
     @State private var offsetXmm: Double = -2.0
     @State private var offsetYmm: Double = 1.0
     @State private var prefsLoaded = false
+    @State private var showCalibration = false
     @State private var showDebugLog = false
     @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
     @State private var errorText: String?
 
     private let thermalSizes: [CardSize] = [.thermal40x30, .thermal50x70, .thermal40x60]
@@ -79,122 +81,131 @@ struct ThermalPrintSheet: View {
 
                         Rectangle().fill(Theme.line).frame(height: 0.6)
 
-                        // 3) 打印参数（无框左 60pt 标签平铺）
-                        VStack(alignment: .leading, spacing: 14) {
-                            BrewKVRow(label: "打印浓度") {
-                                HStack(spacing: 10) {
-                                    Slider(value: $density, in: 1...15, step: 1)
-                                        .tint(Theme.fg)
-                                    Text("\(Int(density))")
-                                        .font(Theme.mono)
-                                        .foregroundStyle(Theme.fg)
-                                        .frame(width: 24, alignment: .trailing)
-                                }
-                            }
-
-                            BrewKVRow(label: "纸张类型") {
-                                HStack(spacing: 8) {
-                                    ForEach(SupvanProtocol.PaperType.allCases) { pt in
-                                        let on = paperType == pt
-                                        Button { paperType = pt } label: {
-                                            Text(pt.title)
-                                                .font(Theme.text(11.5, weight: on ? .medium : .regular))
-                                                .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .background(on ? Theme.fg : Theme.panel,
-                                                            in: RoundedRectangle(cornerRadius: 5))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            BrewKVRow(label: "第三方纸") {
-                                Toggle(isOn: $ignoreNoChip) {
-                                    Text("忽略无芯片提醒（使用第三方热敏纸时保持开启）")
-                                        .font(Theme.text(11.5))
-                                        .foregroundStyle(Theme.fg2)
-                                }
-                                .tint(Theme.fg)
-                            }
-
-                            BrewKVRow(label: "打印头") {
-                                Toggle(isOn: $mirrorHead) {
-                                    Text("水平镜像对齐（T50 Pro 默认开启，若出纸反字再关）")
-                                        .font(Theme.text(11.5))
-                                        .foregroundStyle(Theme.fg2)
-                                }
-                                .tint(Theme.fg)
-                            }
-
-                            BrewKVRow(label: "左右微调") {
-                                VStack(alignment: .leading, spacing: 8) {
+                        // 3) 打印校准与纸型（默认收起，平时打开即可一步直打）
+                        DisclosureGroup(isExpanded: $showCalibration) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                BrewKVRow(label: "打印浓度") {
                                     HStack(spacing: 10) {
-                                        Slider(value: $offsetXmm, in: -8...8, step: 0.5)
+                                        Slider(value: $density, in: 1...15, step: 1)
                                             .tint(Theme.fg)
-                                        Text(String(format: "%+.1fmm", offsetXmm))
-                                            .font(Theme.monoSmall)
+                                        Text("\(Int(density))")
+                                            .font(Theme.mono)
                                             .foregroundStyle(Theme.fg)
-                                            .frame(width: 54, alignment: .trailing)
+                                            .frame(width: 24, alignment: .trailing)
                                     }
+                                }
+
+                                BrewKVRow(label: "纸张类型") {
                                     HStack(spacing: 8) {
-                                        ForEach([-4.0, -2.0, 0.0, 2.0], id: \.self) { preset in
-                                            let on = abs(offsetXmm - preset) < 0.01
-                                            Button {
-                                                offsetXmm = preset
-                                            } label: {
-                                                Text(preset == 0 ? "居中 0" : String(format: "%+.0fmm", preset))
-                                                    .font(Theme.text(11, weight: on ? .medium : .regular))
+                                        ForEach(SupvanProtocol.PaperType.allCases) { pt in
+                                            let on = paperType == pt
+                                            Button { paperType = pt } label: {
+                                                Text(pt.title)
+                                                    .font(Theme.text(11.5, weight: on ? .medium : .regular))
                                                     .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 4)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 5)
                                                     .background(on ? Theme.fg : Theme.panel,
-                                                                in: RoundedRectangle(cornerRadius: 4))
+                                                                in: RoundedRectangle(cornerRadius: 5))
                                             }
                                             .buttonStyle(.plain)
                                         }
                                     }
-                                    Text("负值向左移，正值向右移（出纸偏右就往左调）")
-                                        .font(Theme.text(10.5))
-                                        .foregroundStyle(Theme.fg3)
                                 }
-                            }
 
-                            BrewKVRow(label: "上下微调") {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack(spacing: 10) {
-                                        Slider(value: $offsetYmm, in: -5...5, step: 0.5)
-                                            .tint(Theme.fg)
-                                        Text(String(format: "%+.1fmm", offsetYmm))
-                                            .font(Theme.monoSmall)
-                                            .foregroundStyle(Theme.fg)
-                                            .frame(width: 54, alignment: .trailing)
+                                BrewKVRow(label: "第三方纸") {
+                                    Toggle(isOn: $ignoreNoChip) {
+                                        Text("忽略无芯片提醒（使用第三方热敏纸时保持开启）")
+                                            .font(Theme.text(11.5))
+                                            .foregroundStyle(Theme.fg2)
                                     }
-                                    HStack(spacing: 8) {
-                                        ForEach([-1.0, 0.0, 1.0, 2.0], id: \.self) { preset in
-                                            let on = abs(offsetYmm - preset) < 0.01
-                                            Button {
-                                                offsetYmm = preset
-                                            } label: {
-                                                Text(preset == 0 ? "默认 0" : String(format: "%+.0fmm", preset))
-                                                    .font(Theme.text(11, weight: on ? .medium : .regular))
-                                                    .foregroundStyle(on ? Theme.bg : Theme.fg2)
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 4)
-                                                    .background(on ? Theme.fg : Theme.panel,
-                                                                in: RoundedRectangle(cornerRadius: 4))
+                                    .tint(Theme.fg)
+                                }
+
+                                BrewKVRow(label: "打印头") {
+                                    Toggle(isOn: $mirrorHead) {
+                                        Text("水平镜像对齐（T50/T56 Pro 默认开启，反字再关）")
+                                            .font(Theme.text(11.5))
+                                            .foregroundStyle(Theme.fg2)
+                                    }
+                                    .tint(Theme.fg)
+                                }
+
+                                BrewKVRow(label: "左右微调") {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 10) {
+                                            Slider(value: $offsetXmm, in: -8...8, step: 0.5)
+                                                .tint(Theme.fg)
+                                            Text(String(format: "%+.1fmm", offsetXmm))
+                                                .font(Theme.monoSmall)
+                                                .foregroundStyle(Theme.fg)
+                                                .frame(width: 54, alignment: .trailing)
+                                        }
+                                        HStack(spacing: 8) {
+                                            ForEach([-4.0, -2.0, 0.0, 2.0], id: \.self) { preset in
+                                                let on = abs(offsetXmm - preset) < 0.01
+                                                Button {
+                                                    offsetXmm = preset
+                                                } label: {
+                                                    Text(preset == 0 ? "居中 0" : String(format: "%+.0fmm", preset))
+                                                        .font(Theme.text(11, weight: on ? .medium : .regular))
+                                                        .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 4)
+                                                        .background(on ? Theme.fg : Theme.panel,
+                                                                    in: RoundedRectangle(cornerRadius: 4))
+                                                }
+                                                .buttonStyle(.plain)
                                             }
-                                            .buttonStyle(.plain)
                                         }
                                     }
-                                    Text("正值向下移，负值向上移（出纸偏上就往正调，不裁底边）")
-                                        .font(Theme.text(10.5))
-                                        .foregroundStyle(Theme.fg3)
                                 }
+
+                                BrewKVRow(label: "上下微调") {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 10) {
+                                            Slider(value: $offsetYmm, in: -5...5, step: 0.5)
+                                                .tint(Theme.fg)
+                                            Text(String(format: "%+.1fmm", offsetYmm))
+                                                .font(Theme.monoSmall)
+                                                .foregroundStyle(Theme.fg)
+                                                .frame(width: 54, alignment: .trailing)
+                                        }
+                                        HStack(spacing: 8) {
+                                            ForEach([-1.0, 0.0, 1.0, 2.0], id: \.self) { preset in
+                                                let on = abs(offsetYmm - preset) < 0.01
+                                                Button {
+                                                    offsetYmm = preset
+                                                } label: {
+                                                    Text(preset == 0 ? "默认 0" : String(format: "%+.0fmm", preset))
+                                                        .font(Theme.text(11, weight: on ? .medium : .regular))
+                                                        .foregroundStyle(on ? Theme.bg : Theme.fg2)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 4)
+                                                        .background(on ? Theme.fg : Theme.panel,
+                                                                    in: RoundedRectangle(cornerRadius: 4))
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.top, 12)
+                        } label: {
+                            HStack {
+                                Text("打印校准与纸型")
+                                    .font(Theme.text(12.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg2)
+                                Spacer()
+                                Text("浓度 \(Int(density)) · \(paperType.title) · X\(String(format: "%+.1f", offsetXmm)) Y\(String(format: "%+.1f", offsetYmm))")
+                                    .font(Theme.monoSmall)
+                                    .foregroundStyle(Theme.fg3)
+                                    .lineLimit(1)
                             }
                         }
-                        .padding(.vertical, 16)
+                        .tint(Theme.fg3)
+                        .padding(.vertical, 14)
 
                         Rectangle().fill(Theme.line).frame(height: 0.6)
 
@@ -250,10 +261,7 @@ struct ThermalPrintSheet: View {
                                      emphasized: printer.state.isConnected) {
                         Task { await runBLEPrint() }
                     },
-                    BrewBottomAction(title: "AirPrint") {
-                        Task { @MainActor in runAirPrint() }
-                    },
-                    BrewBottomAction(title: "存黑白图") {
+                    BrewBottomAction(title: "存黑白图", icon: "square.and.arrow.down") {
                         Task { await saveBWImage() }
                     },
                 ])
@@ -269,6 +277,24 @@ struct ThermalPrintSheet: View {
                         dismiss()
                     }
                     .foregroundStyle(Theme.fg2)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            Task { @MainActor in runAirPrint() }
+                        } label: {
+                            Label("AirPrint 矢量打印", systemImage: "airplayaudio")
+                        }
+                        Button {
+                            withAnimation(.easeOut(duration: 0.16)) { showCalibration.toggle() }
+                        } label: {
+                            Label(showCalibration ? "收起打印校准" : "展开打印校准", systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.fg2)
+                    }
                 }
             }
             .overlay(alignment: .top) {
@@ -446,6 +472,7 @@ struct ThermalPrintSheet: View {
                                            mirror: mirrorHead,
                                            offsetXmm: offsetXmm,
                                            offsetYmm: offsetYmm)
+            Haptics.success()
             showToast("已发送到硕方打印机")
         } catch {
             errorText = error.localizedDescription
@@ -466,6 +493,7 @@ struct ThermalPrintSheet: View {
         }
         do {
             try await PhotoSaver.save(image)
+            Haptics.success()
             showToast("黑白贴纸已存到相册")
         } catch {
             errorText = error.localizedDescription
@@ -473,9 +501,11 @@ struct ThermalPrintSheet: View {
     }
 
     private func showToast(_ text: String) {
+        toastTask?.cancel()
         withAnimation(.easeOut(duration: 0.15)) { toast = text }
-        Task {
+        toastTask = Task {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.2)) { toast = nil }
         }
     }

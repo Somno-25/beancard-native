@@ -30,7 +30,9 @@ struct RoastEditor: View {
     @State private var level: RoastLevel = .light
     @State private var inputText = "200"
     @State private var outputText = "170"
+    @State private var blendOutputText = "170"
     @State private var outputEditedManually = false
+    @State private var blendOutputEditedManually = false
     @State private var machine = ""
     @State private var notes = ""
     @State private var roastedName = ""
@@ -47,7 +49,9 @@ struct RoastEditor: View {
         return Double(inputText) ?? 0
     }
 
-    private var outputGrams: Double { Double(outputText) ?? 0 }
+    private var outputGrams: Double {
+        Double((mode == .blend && batchID == nil) ? blendOutputText : outputText) ?? 0
+    }
 
     private var loss: Double? {
         guard inputGrams > 0, outputGrams > 0 else { return nil }
@@ -69,10 +73,20 @@ struct RoastEditor: View {
     }
 
     private var resolvedBlendItems: [(green: GreenBean, grams: Double)] {
-        blendRows.compactMap { row in
-            guard let g = store.green(row.greenID), let grams = Double(row.gramsText), grams > 0 else { return nil }
-            return (g, grams)
+        // 兜底合并同一支生豆，确保不会重复扣减或生成重复配比行
+        var order: [UUID] = []
+        var byID: [UUID: (green: GreenBean, grams: Double)] = [:]
+        for row in blendRows {
+            guard let g = store.green(row.greenID), let grams = Double(row.gramsText), grams > 0 else { continue }
+            if var existing = byID[g.id] {
+                existing.grams += grams
+                byID[g.id] = existing
+            } else {
+                order.append(g.id)
+                byID[g.id] = (g, grams)
+            }
         }
+        return order.compactMap { byID[$0] }
     }
 
     var body: some View {
@@ -364,10 +378,12 @@ struct RoastEditor: View {
                     let g = store.green(row.greenID)
                     let val = Double(row.gramsText) ?? 0
                     let pct = inputGrams > 0 ? Int((val / total * 100).rounded()) : 0
+                    let otherUsedIDs = Set(blendRows.filter { $0.id != row.id }.compactMap(\.greenID))
+                    let candidates = store.greens.filter { !otherUsedIDs.contains($0.id) || $0.id == row.greenID }
 
                     HStack(spacing: 8) {
                         Menu {
-                            ForEach(store.greens) { candidate in
+                            ForEach(candidates) { candidate in
                                 Button("\(candidate.displayTitle) · 剩 \(Int(store.remaining(ofGreen: candidate.id)))g") {
                                     row.greenID = candidate.id
                                 }
@@ -445,8 +461,8 @@ struct RoastEditor: View {
                         }
                     }
 
-                    underlineGramField(label: "出豆熟重", text: $outputText, highlighted: true) { _ in
-                        outputEditedManually = true
+                    underlineGramField(label: "出豆熟重", text: $blendOutputText, highlighted: true) { _ in
+                        blendOutputEditedManually = true
                     }
                 }
                 .padding(.top, 4)
@@ -472,7 +488,7 @@ struct RoastEditor: View {
                     BlendRowDraft(greenID: firstID, gramsText: "120"),
                     BlendRowDraft(greenID: secondID, gramsText: "80"),
                 ]
-                outputEditedManually = false
+                blendOutputEditedManually = false
                 syncBlendOutputEstimate()
             }
         }
@@ -480,16 +496,16 @@ struct RoastEditor: View {
 
     private func addBlendRow() {
         let usedIDs = Set(blendRows.compactMap(\.greenID))
-        let nextGreen = store.greens.first(where: { !usedIDs.contains($0.id) }) ?? store.greens.first
-        blendRows.append(BlendRowDraft(greenID: nextGreen?.id, gramsText: "50"))
+        guard let nextGreen = store.greens.first(where: { !usedIDs.contains($0.id) }) else { return }
+        blendRows.append(BlendRowDraft(greenID: nextGreen.id, gramsText: "50"))
         syncBlendOutputEstimate()
     }
 
     private func syncBlendOutputEstimate() {
-        guard !outputEditedManually else { return }
+        guard !blendOutputEditedManually else { return }
         let total = blendRows.reduce(0.0) { $0 + (Double($1.gramsText) ?? 0) }
         if total > 0 {
-            outputText = String(Int((total * 0.85).rounded()))
+            blendOutputText = String(Int((total * 0.85).rounded()))
         }
     }
 
@@ -590,6 +606,7 @@ struct RoastEditor: View {
                                         machine: machine,
                                         notes: notes)
         }
+        Haptics.success()
         dismiss()
         if let onCreated {
             DispatchQueue.main.async { onCreated(created.id) }

@@ -554,12 +554,40 @@ private struct PrinterSettingsView: View {
                         Text("打印头水平镜像")
                             .font(Theme.text(13))
                             .foregroundStyle(Theme.fg)
-                        Text("硕方 T50 Pro 默认开启；如果实测出纸左右反字请关闭。")
+                        Text("硕方 T50/T56 Pro 默认开启；如果实测出纸左右反字请关闭。")
                             .font(Theme.text(11))
                             .foregroundStyle(Theme.fg3)
                     }
                 }
                 .tint(Theme.fg)
+
+                BrewKVRow(label: "左右微调") {
+                    HStack(spacing: 10) {
+                        Slider(value: Binding(
+                            get: { tp.offsetXmm },
+                            set: { v in store.updateSettings { $0.thermalPrint.offsetXmm = v } }
+                        ), in: -8...8, step: 0.5)
+                        .tint(Theme.fg)
+                        Text(String(format: "%+.1fmm", tp.offsetXmm))
+                            .font(Theme.monoSmall)
+                            .foregroundStyle(Theme.fg)
+                            .frame(width: 54, alignment: .trailing)
+                    }
+                }
+
+                BrewKVRow(label: "上下微调") {
+                    HStack(spacing: 10) {
+                        Slider(value: Binding(
+                            get: { tp.offsetYmm },
+                            set: { v in store.updateSettings { $0.thermalPrint.offsetYmm = v } }
+                        ), in: -5...5, step: 0.5)
+                        .tint(Theme.fg)
+                        Text(String(format: "%+.1fmm", tp.offsetYmm))
+                            .font(Theme.monoSmall)
+                            .foregroundStyle(Theme.fg)
+                            .frame(width: 54, alignment: .trailing)
+                    }
+                }
 
                 Rectangle().fill(Theme.line).frame(height: 0.5)
 
@@ -638,12 +666,41 @@ private struct DataSettingsView: View {
 
     @State private var activeSheet: ActiveSheet?
     @State private var showClearConfirm = false
+    @State private var importNotice: String?
     @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
     @State private var errorText: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let importNotice {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.green)
+                            .padding(.top, 1)
+                        Text(importNotice)
+                            .font(Theme.text(12))
+                            .foregroundStyle(Theme.fg)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Button {
+                            withAnimation(.easeOut(duration: 0.15)) { self.importNotice = nil }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(Theme.fg3)
+                                .padding(4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(12)
+                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 0.6))
+                    .padding(.vertical, 10)
+                }
+
                 actionRow("导出完整备份（含照片）", "archivebox", detail: "推荐") {
                     exportData(includeImages: true)
                 }
@@ -652,11 +709,7 @@ private struct DataSettingsView: View {
                     exportData(includeImages: false)
                 }
                 hairline
-                actionRow("导入备份 / JSON", "square.and.arrow.down", detail: "豆卡/BG") {
-                    activeSheet = .importFile
-                }
-                hairline
-                actionRow("导入 Brew Guide 备份（合并）", "arrow.down.doc", detail: "生熟豆/图") {
+                actionRow("导入备份（豆卡 / Brew Guide）", "square.and.arrow.down", detail: "合并/恢复") {
                     activeSheet = .importFile
                 }
                 hairline
@@ -841,17 +894,24 @@ private struct DataSettingsView: View {
     private func importDataPayload(_ data: Data) throws {
         if BrewGuideImport.isBrewGuideJSON(data) {
             let summary = try store.mergeBrewGuideBackup(data)
-            showToast(summary.message)
+            withAnimation(.easeOut(duration: 0.16)) { importNotice = summary.message }
+            Haptics.success()
+            showToast("Brew Guide 导入完成")
         } else {
             let imagesRestored = try store.importBackup(data)
-            showToast(imagesRestored > 0 ? "已导入（恢复 \(imagesRestored) 张照片）" : "已导入数据")
+            let msg = imagesRestored > 0 ? "已恢复豆卡备份（含 \(imagesRestored) 张照片）" : "已恢复豆卡备份数据"
+            withAnimation(.easeOut(duration: 0.16)) { importNotice = msg }
+            Haptics.success()
+            showToast("导入完成")
         }
     }
 
     private func showToast(_ text: String) {
+        toastTask?.cancel()
         withAnimation { toast = text }
-        Task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
             withAnimation { toast = nil }
         }
     }
