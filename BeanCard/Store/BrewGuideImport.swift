@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import ImageIO
 
 /// 从开源 App `chuthree/brew-guide` 导出的备份 JSON 无损合并导入到豆卡。
 ///
@@ -77,13 +78,15 @@ enum BrewGuideImport {
     /// 解析 Brew Guide JSON 并合并进现有的 `BeanDatabase`（不破坏原有数据，自动去重）。
     static func merge(from data: Data,
                       into db: inout BeanDatabase,
+                      syncIDs: [String: UUID]? = nil,
+                      sourceGreenNames: [String: String] = [:],
                       saveImage: (UIImage) -> String?) throws -> Summary {
         let rawBeans = try extractBeans(from: data)
         guard !rawBeans.isEmpty else { throw ImportError.emptyBeans }
 
         var summary = Summary()
-        var greenIDMap: [String: UUID] = [:]
-        var greenNameMap: [String: String] = [:]
+        var greenIDMap = (syncIDs ?? [:]).filter { sourceGreenNames[$0.key] != nil }
+        var greenNameMap = sourceGreenNames
 
         // 1) 先导生豆，建立旧 ID → 新 UUID 映射
         for item in rawBeans where item.isGreen {
@@ -100,7 +103,7 @@ enum BrewGuideImport {
                 return max(0, capGrams)
             }()
 
-            if let existing = findExistingGreen(name: name, createdAt: createdAt, weight: effectiveWeight, in: db.greens) {
+            if syncIDs == nil, let existing = findExistingGreen(name: name, createdAt: createdAt, weight: effectiveWeight, in: db.greens) {
                 if let oldID = item.id, !oldID.isEmpty {
                     greenIDMap[oldID] = existing.id
                     greenNameMap[oldID] = existing.name
@@ -110,6 +113,7 @@ enum BrewGuideImport {
             }
 
             var g = GreenBean()
+            if let key = item.id, let id = syncIDs?[key] { g.id = id }
             g.name = name
             g.createdAt = createdAt
             g.updatedAt = Date()
@@ -173,12 +177,13 @@ enum BrewGuideImport {
             let weight = capGrams > 0 ? capGrams : max(0, remGrams)
             let remaining = hasRem ? max(0, remGrams) : weight
 
-            if isExistingRoasted(name: name, roastDate: roastDate, weight: weight, in: db.roasted) {
+            if syncIDs == nil, isExistingRoasted(name: name, roastDate: roastDate, weight: weight, in: db.roasted) {
                 summary.skippedDuplicates += 1
                 continue
             }
 
             var r = RoastedBean()
+            if let key = item.id, let id = syncIDs?[key] { r.id = id }
             r.name = name
             r.roastDate = roastDate
             r.createdAt = item.resolvedCreatedAt
@@ -379,8 +384,14 @@ enum BrewGuideImport {
         if let comma = s.firstIndex(of: ","), s.prefix(40).contains("base64") {
             s = String(s[s.index(after: comma)...])
         }
-        guard let bytes = Data(base64Encoded: s, options: .ignoreUnknownCharacters) else { return nil }
-        return UIImage(data: bytes)
+        guard s.utf8.count <= 16 * 1024 * 1024,
+              let bytes = Data(base64Encoded: s, options: .ignoreUnknownCharacters),
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 1400]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
     }
 }
 

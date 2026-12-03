@@ -21,6 +21,12 @@ struct GreenDetailView: View {
         Group {
             if let green {
                 content(green)
+                    .safeAreaInset(edge: .bottom) {
+                        if let record = store.database.brewRecord(greenID) {
+                            Text(record.archived ? "Brew Guide · 来源已移除" : "Brew Guide · 在来源豆库维护原料信息")
+                                .font(.footnote).padding(6).background(.regularMaterial)
+                        }
+                    }
             } else {
                 Text("这支生豆已被删除")
                     .font(Theme.text(12.5))
@@ -32,7 +38,7 @@ struct GreenDetailView: View {
         .navigationTitle(green?.displayTitle ?? "生豆")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if green != nil {
+            if green != nil && store.database.brewRecord(greenID) == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("编辑") { showEditor = true }
                         .font(Theme.text(12.5, weight: .medium))

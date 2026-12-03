@@ -6,6 +6,7 @@ import Foundation
 /// 完全向后兼容 v2 本地 JSON 与网页版导出的 JSON。
 struct BeanDatabase: Codable, Equatable {
     var schema: Int = 3
+    var brewSources: [String: BrewSource] = [:]
     var greens: [GreenBean] = []
     var roasts: [RoastBatch] = []
     var roasted: [RoastedBean] = []
@@ -26,11 +27,12 @@ struct BeanDatabase: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case schema, greens, roasts, roasted, settings
+        case schema, greens, roasts, roasted, settings, brewSources
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        brewSources = try c.decodeIfPresent([String: BrewSource].self, forKey: .brewSources) ?? [:]
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? 2
         greens = (try? c.decodeIfPresent([GreenBean].self, forKey: .greens)) ?? []
         roasts = (try? c.decodeIfPresent([RoastBatch].self, forKey: .roasts)) ?? []
@@ -55,6 +57,7 @@ struct BeanDatabase: Codable, Equatable {
     /// 某支生豆还剩多少克（同时统计单品烘焙与拼配烘焙中的消耗）。
     func greenRemaining(_ greenID: UUID) -> Double {
         guard let g = green(id: greenID) else { return 0 }
+        if let remaining = brewRecord(greenID)?.remoteRemaining { return remaining }
         let used = roasts.reduce(0.0) { $0 + $1.gramsUsed(ofGreen: greenID) }
         return max(0, g.weightGrams - used)
     }

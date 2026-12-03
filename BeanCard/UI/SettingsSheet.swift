@@ -31,6 +31,9 @@ struct SettingsSheet: View {
                             PrinterSettingsView()
                         }
                         hairline
+                        categoryLink(title: "Brew Guide 同步", icon: "arrow.triangle.2.circlepath",
+                                     summary: "WebDAV 豆库") { BrewSettings() }
+                        hairline
                         categoryLink(title: "数据与诊断",
                                      icon: "archivebox",
                                      summary: dataSummary) {
