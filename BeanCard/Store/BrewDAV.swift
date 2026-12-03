@@ -43,18 +43,23 @@ struct BrewFetch {
     let snapshot: BrewSnapshot?
     let etag: String?
 
-    static func read(_ config: BrewConnection, etag: String?) async throws -> Self {
-        var request = URLRequest(url: try config.fileURL())
-        request.timeoutInterval = 45
-        let auth = Data("\(config.username):\(config.password)".utf8).base64EncodedString()
-        request.setValue("Basic \(auth)", forHTTPHeaderField: "Authorization")
-        request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+    private static func download(_ request: URLRequest) async throws -> (URL, URLResponse) {
         let settings = URLSessionConfiguration.ephemeral
         settings.urlCredentialStorage = nil
         settings.urlCache = nil
         let session = URLSession(configuration: settings)
         defer { session.finishTasksAndInvalidate() }
-        let (file, response) = try await session.download(for: request, delegate: BrewTransfer())
+        return try await session.download(for: request, delegate: BrewTransfer())
+    }
+
+    static func read(_ config: BrewConnection, etag: String?,
+                     transfer: (URLRequest) async throws -> (URL, URLResponse) = download) async throws -> Self {
+        var request = URLRequest(url: try config.fileURL())
+        request.timeoutInterval = 45
+        let auth = Data("\(config.username):\(config.password)".utf8).base64EncodedString()
+        request.setValue("Basic \(auth)", forHTTPHeaderField: "Authorization")
+        request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        let (file, response) = try await transfer(request)
         defer { try? FileManager.default.removeItem(at: file) }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         switch http.statusCode {

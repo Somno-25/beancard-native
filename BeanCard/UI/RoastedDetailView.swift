@@ -221,6 +221,7 @@ struct RoastedDetailView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .padding(.vertical, -6)
+                                .disabled(store.database.brewRecord(bean.id) != nil)
                                 .padding(.top, 2)
 
                                 GeometryReader { geo in

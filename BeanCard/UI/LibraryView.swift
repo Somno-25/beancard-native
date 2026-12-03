@@ -385,6 +385,7 @@ struct LibraryView: View {
         let thumb = store.image(named: store.effectivePhotoFile(for: bean))
         let dotColor: Color? = bean.isFinished ? nil : (info.phase == .declining ? nil : Theme.phaseColor(info.phase))
         let isPopoverOpen = activePopoverBeanID == bean.id
+        let sourceRecord = store.database.brewRecord(bean.id)
         let coverSub = bean.isBlend ? "拼配" : (!bean.country.isEmpty ? bean.country : bean.process)
 
         return VStack(alignment: .trailing, spacing: 8) {
@@ -440,6 +441,7 @@ struct LibraryView: View {
                             }
                             .buttonStyle(.plain)
                             .padding(.vertical, -10)
+                            .disabled(sourceRecord != nil)
                             .padding(.horizontal, -4)
                         }
 
@@ -471,11 +473,11 @@ struct LibraryView: View {
             }
             .opacity(bean.isFinished ? 0.46 : 1)
             .contextMenu {
-                if bean.isFinished {
+                if sourceRecord == nil && bean.isFinished {
                     Button { store.reopenRoasted(bean.id) } label: {
                         Label("恢复在喝", systemImage: "arrow.uturn.backward")
                     }
-                } else {
+                } else if sourceRecord == nil {
                     Button { store.markRoastedFinished(bean.id) } label: {
                         Label("标记喝完", systemImage: "checkmark.circle")
                     }
@@ -485,6 +487,7 @@ struct LibraryView: View {
                 } label: {
                     Label("删除熟豆", systemImage: "trash")
                 }
+                .disabled(sourceRecord?.archived == false)
             }
 
             // 原位悬浮扣减浮窗（点击虚线克数展开）
@@ -670,6 +673,7 @@ struct LibraryView: View {
             Button(role: .destructive) { pendingDelete = .green(g) } label: {
                 Label("删除生豆", systemImage: "trash")
             }
+            .disabled(store.database.brewRecord(g.id)?.archived == false)
         }
     }
 

@@ -95,6 +95,7 @@ struct BrewSnapshot {
             _ = try BrewGuideImport.merge(from: payload, into: &converted, syncIDs: ids,
                                           sourceGreenNames: greenNames, saveImage: saveImage)
         }
+        guard Set(ids.values).count == ids.count else { throw BrewIssue("多条云端记录关联了同一支本机豆，请重新选择。") }
         let keysByID = Dictionary(uniqueKeysWithValues: ids.map { ($0.value, $0.key) })
         for var green in converted.greens {
             if let key = keysByID[green.id] { source.records[key]?.remoteRemaining = green.weightGrams }
@@ -114,6 +115,18 @@ struct BrewSnapshot {
                 bean.dims = old.dims
                 db.roasted[i] = bean
             } else { db.roasted.append(bean) }
+        }
+        // 同一支熟豆可能没有修改，但其来源生豆已改名或刚刚加入。
+        for row in rows where !row.green {
+            let sources = row.fields["sourceGreenBeanIds"] as? [String] ?? []
+            let keys = sources.isEmpty ? [row.fields["sourceGreenBeanId"] as? String].compactMap { $0 } : sources
+            guard let first = keys.first, let name = greenNames[first],
+                  let i = db.roasted.firstIndex(where: { $0.id == ids[row.key] }) else { continue }
+            db.roasted[i].greenID = ids[first]
+            db.roasted[i].greenName = name
+            for (index, key) in keys.enumerated() where db.roasted[i].components.indices.contains(index) && greenNames[key] != nil {
+                db.roasted[i].components[index].greenID = ids[key]
+            }
         }
         source.etag = etag
         source.checked = Date()

@@ -67,21 +67,12 @@ struct StoreFile {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let data = try encoder.encode(db)
-        let tmp = directory.appendingPathComponent("beans.json.tmp")
-
-        if FileManager.default.fileExists(atPath: url.path) {
-            try? FileManager.default.removeItem(at: backupURL)
-            try? FileManager.default.moveItem(at: url, to: backupURL)
-        }
-
         do {
-            try data.write(to: tmp, options: .atomic)
-        } catch {
-            throw StoreError.writeFailed(error.localizedDescription)
-        }
-
-        do {
-            try FileManager.default.moveItem(at: tmp, to: url)
+            if FileManager.default.fileExists(atPath: url.path) {
+                let previous = try Data(contentsOf: url, options: .mappedIfSafe)
+                try previous.write(to: backupURL, options: .atomic)
+            }
+            try data.write(to: url, options: .atomic)
         } catch {
             throw StoreError.writeFailed(error.localizedDescription)
         }
