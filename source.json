@@ -1,0 +1,105 @@
+{
+  "name": "豆卡 BeanCard 自用源",
+  "identifier": "top.chu3.beancard.source",
+  "sourceURL": "https://raw.githubusercontent.com/Somno-25/beancard-native/source/source.json",
+  "iconURL": "https://raw.githubusercontent.com/Somno-25/beancard-native/source/icon.png",
+  "apps": [
+    {
+      "name": "豆卡",
+      "bundleIdentifier": "top.chu3.beancard",
+      "developerName": "Somno",
+      "subtitle": "精品咖啡生熟豆库存、烘焙与硕方热敏豆签",
+      "localizedDescription": "纯原生 SwiftUI 咖啡豆管理与豆卡工具，支持生熟豆管理、单品/拼配烘焙、云端 VLM 识图与硕方热敏蓝牙直打。",
+      "iconURL": "https://raw.githubusercontent.com/Somno-25/beancard-native/source/icon.png",
+      "tintColor": "1C1917",
+      "version": "1.1.0",
+      "versionDate": "2026-12-03T13:16:43Z",
+      "versionDescription": "豆卡 BeanCard v1.1.0 (build 35) · 纯原生 SwiftUI，支持 Brew Guide WebDAV 豆库同步、离线制卡与硕方蓝牙热敏直打。",
+      "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v1.1.0.35/BeanCard-v1.1.0.35-unsigned.ipa",
+      "size": 2105935,
+      "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "35",
+          "date": "2026-12-03T13:16:43Z",
+          "localizedDescription": "豆卡 BeanCard v1.1.0 (build 35) · 纯原生 SwiftUI，支持 Brew Guide WebDAV 豆库同步、离线制卡与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v1.1.0.35/BeanCard-v1.1.0.35-unsigned.ipa",
+          "size": 2105935
+        },
+        {
+          "version": "1.0.0",
+          "buildVersion": "33",
+          "date": "2026-12-02T14:16:55Z",
+          "localizedDescription": "豆卡 BeanCard v1.0.0 (build 33) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v1.0.0.33/BeanCard-v1.0.0.33-unsigned.ipa",
+          "size": 1987457
+        },
+        {
+          "version": "0.9.0",
+          "buildVersion": "30",
+          "date": "2026-12-02T13:37:54Z",
+          "localizedDescription": "豆卡 BeanCard v0.9.0 (build 30) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.9.0.30/BeanCard-v0.9.0.30-unsigned.ipa",
+          "size": 1893578
+        },
+        {
+          "version": "0.8.0",
+          "buildVersion": "29",
+          "date": "2026-12-02T13:04:54Z",
+          "localizedDescription": "豆卡 BeanCard v0.8.0 (build 29) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.8.0.29/BeanCard-v0.8.0.29-unsigned.ipa",
+          "size": 1912620
+        },
+        {
+          "version": "0.7.2",
+          "buildVersion": "27",
+          "date": "2026-12-02T11:42:17Z",
+          "localizedDescription": "豆卡 BeanCard v0.7.2 (build 27) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.7.2.27/BeanCard-v0.7.2.27-unsigned.ipa",
+          "size": 1897881
+        },
+        {
+          "version": "0.7.1",
+          "buildVersion": "26",
+          "date": "2026-12-02T06:05:42Z",
+          "localizedDescription": "豆卡 BeanCard v0.7.1 (build 26) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.7.1.26/BeanCard-v0.7.1.26-unsigned.ipa",
+          "size": 1839091
+        },
+        {
+          "version": "0.7.0",
+          "buildVersion": "25",
+          "date": "2026-12-02T05:52:54Z",
+          "localizedDescription": "豆卡 BeanCard v0.7.0 (build 25) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.7.0.25/BeanCard-v0.7.0.25-unsigned.ipa",
+          "size": 1832960
+        },
+        {
+          "version": "0.6.6",
+          "buildVersion": "24",
+          "date": "2026-12-02T05:13:23Z",
+          "localizedDescription": "豆卡 BeanCard v0.6.6 (build 24) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.6.6.24/BeanCard-v0.6.6.24-unsigned.ipa",
+          "size": 1799237
+        },
+        {
+          "version": "0.6.4",
+          "buildVersion": "22",
+          "date": "2026-12-02T04:51:05Z",
+          "localizedDescription": "豆卡 BeanCard v0.6.4 (build 22) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.6.4.22/BeanCard-v0.6.4.22-unsigned.ipa",
+          "size": 1796360
+        },
+        {
+          "version": "0.6.3",
+          "buildVersion": "21",
+          "date": "2026-12-02T04:36:05Z",
+          "localizedDescription": "豆卡 BeanCard v0.6.3 (build 21) · 纯原生 SwiftUI，含生熟豆管理、拼配烘焙、云端识图与硕方蓝牙热敏直打。",
+          "downloadURL": "https://github.com/Somno-25/beancard-native/releases/download/v0.6.3.21/BeanCard-v0.6.3.21-unsigned.ipa",
+          "size": 1796199
+        }
+      ]
+    }
+  ],
+  "news": []
+}
