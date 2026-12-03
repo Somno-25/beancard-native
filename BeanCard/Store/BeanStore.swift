@@ -11,6 +11,36 @@ final class BeanStore {
     private(set) var lastProblem: String?
 
     private let file: StoreFile
+
+    func applyBrew(_ fetch: BrewFetch, key: String, links: [String: UUID]) throws -> String {
+        var copy = database
+        var staged: [String] = []
+        var imageError: Error?
+        do {
+            let message: String
+            if let snapshot = fetch.snapshot {
+                message = try snapshot.applying(to: &copy, sourceKey: key, etag: fetch.etag, links: links) { image in
+                    do {
+                        let name = try self.file.saveImage(image)
+                        staged.append(name)
+                        return name
+                    } catch { imageError = error; return nil }
+                }
+            } else {
+                guard copy.brewSources[key] != nil else { throw BrewIssue("请重新读取完整豆库。") }
+                message = "已是最新"
+                copy.brewSources[key]?.checked = Date()
+                copy.brewSources[key]?.summary = message
+            }
+            if let imageError { throw imageError }
+            try file.save(copy)
+            database = copy
+            return message
+        } catch {
+            for name in staged { file.deleteImage(named: name) }
+            throw error
+        }
+    }
     private let imageCache = NSCache<NSString, UIImage>()
 
     init(file: StoreFile = .default) {

@@ -52,6 +52,12 @@ struct RoastedDetailView: View {
         Group {
             if let bean {
                 content(bean)
+                    .safeAreaInset(edge: .bottom) {
+                        if let record = store.database.brewRecord(beanID) {
+                            Text(record.archived ? "Brew Guide · 来源已移除" : "Brew Guide · 在来源豆库维护原料信息")
+                                .font(.footnote).padding(6).background(.regularMaterial)
+                        }
+                    }
             } else {
                 Text("这支熟豆已被删除")
                     .font(Theme.text(12.5))
@@ -63,7 +69,7 @@ struct RoastedDetailView: View {
         .navigationTitle(bean?.displayTitle ?? "熟豆")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if bean != nil {
+            if bean != nil && store.database.brewRecord(beanID) == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("编辑") { activeSheet = .editor }
                         .font(Theme.text(12.5, weight: .medium))
